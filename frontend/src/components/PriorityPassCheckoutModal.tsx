@@ -21,14 +21,20 @@ export function PriorityPassCheckoutModal({
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const [receiptId, setReceiptId] = useState<string | null>(null);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   const handlePaySandbox = async () => {
     setBusy(true);
+    setCheckoutError(null);
     try {
+      await onConfirm();
       const code = `SBX-${Date.now().toString(36).toUpperCase()}`;
       setReceiptId(code);
-      await onConfirm();
+    } catch (err) {
+      setCheckoutError(
+        err instanceof Error ? err.message : t("errors.HTTP_ERROR")
+      );
     } finally {
       setBusy(false);
     }
@@ -36,6 +42,7 @@ export function PriorityPassCheckoutModal({
 
   const resetAndClose = () => {
     setReceiptId(null);
+    setCheckoutError(null);
     onClose();
   };
 
@@ -81,6 +88,12 @@ export function PriorityPassCheckoutModal({
             </span>
           </div>
         </div>
+
+        {checkoutError && (
+          <div className="alert alert-error" role="alert">
+            <span>{checkoutError}</span>
+          </div>
+        )}
 
         {receiptId ? (
           <div className="alert alert-success" style={{ flexDirection: "column", alignItems: "stretch" }}>

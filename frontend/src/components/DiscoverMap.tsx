@@ -17,6 +17,7 @@ import {
   Zap,
 } from "lucide-react";
 import { api, ApiError } from "../api/client";
+import { translateApiError } from "../i18n/errorCodes";
 import type {
   BusinessCategory,
   BusinessSummary,
@@ -40,7 +41,7 @@ interface DiscoverMapProps {
   token: string | null;
   user: UserProfile | null;
   onJoinedQueue: (ticket: TicketInfo, qrPass: QRPass) => void;
-  onRequireAuth: () => void;
+  onRequireAuth?: () => void;
 }
 
 const DEFAULT_CENTER = { lat: 17.385, lng: 78.4867 };
@@ -91,7 +92,6 @@ export function DiscoverMap({
   token,
   user,
   onJoinedQueue,
-  onRequireAuth,
 }: DiscoverMapProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -110,6 +110,7 @@ export function DiscoverMap({
   const [joiningQueueId, setJoiningQueueId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [alreadyInQueue, setAlreadyInQueue] = useState(false);
 
   const loadDiscover = async () => {
     setLoading(true);
@@ -183,24 +184,23 @@ export function DiscoverMap({
       return;
     }
     if (!token || !user) {
-      onRequireAuth();
+      navigate("/login", { state: { from: `/store/${biz.business_id}` } });
       return;
     }
     if (user.role !== "CUSTOMER") {
-      setActionError("Please sign in with a Customer account to join virtual queues.");
+      setAlreadyInQueue(false);
+      setActionError(t("errors.FORBIDDEN"));
       return;
     }
     setJoiningQueueId(primaryQueue.queue_id);
     setActionError(null);
+    setAlreadyInQueue(false);
     try {
       const res = await api.joinQueue(token, primaryQueue.queue_id, false);
       onJoinedQueue(res.ticket, res.qr_pass);
     } catch (err) {
-      setActionError(
-        err instanceof ApiError
-          ? err.message
-          : "Couldn't join this queue right now. Please try again."
-      );
+      setAlreadyInQueue(err instanceof ApiError && err.code === "ALREADY_IN_QUEUE");
+      setActionError(translateApiError(t, err));
     } finally {
       setJoiningQueueId(null);
     }
@@ -479,12 +479,22 @@ export function DiscoverMap({
         </div>
 
         {actionError && (
-          <div style={{ pointerEvents: "auto", maxWidth: 520 }}>
+          <div style={{ pointerEvents: "auto", maxWidth: 520, display: "grid", gap: 8 }}>
             <ErrorState
-              title="Queue join failed"
+              title="Queue join"
               message={actionError}
-              onRetry={() => setActionError(null)}
+              onRetry={() => {
+                setActionError(null);
+                setAlreadyInQueue(false);
+              }}
             />
+            {alreadyInQueue && (
+              <Link to="/ticket/active">
+                <Button variant="primary" size="sm">
+                  View My Active Ticket
+                </Button>
+              </Link>
+            )}
           </div>
         )}
       </div>

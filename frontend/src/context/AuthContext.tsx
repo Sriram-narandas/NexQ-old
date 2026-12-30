@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -61,6 +62,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const saved = localStorage.getItem(CHIME_STORAGE_KEY);
     return saved === null ? true : saved === "true";
   });
+  const skipNextTokenFetchRef = useRef(false);
 
   const setChimesEnabled = useCallback((enabled: boolean) => {
     setChimesEnabledState(enabled);
@@ -92,6 +94,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null);
       setTickets([]);
       setAppointments([]);
+      setAuthLoading(false);
+      return;
+    }
+
+    if (skipNextTokenFetchRef.current) {
+      skipNextTokenFetchRef.current = false;
       setAuthLoading(false);
       return;
     }
@@ -192,8 +200,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const handleAuthSuccess = useCallback(
     async (auth: AuthResponse): Promise<UserProfile> => {
       localStorage.setItem("nexq_token", auth.access_token);
+      skipNextTokenFetchRef.current = true;
       setToken(auth.access_token);
       setUser(auth.user);
+      setAuthLoading(false);
       void i18n.changeLanguage(auth.user.language);
       if (auth.user.role === "CUSTOMER") {
         await refreshCustomerState(auth.access_token, auth.user.role);
@@ -214,11 +224,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const registerJoinedTicket = useCallback(
     (ticket: TicketInfo, qrPass: QRPass) => {
-      setTickets((prev) => [{ ...ticket, qr_pass: qrPass }, ...prev]);
+      setTickets((prev) => [
+        { ...ticket, qr_pass: qrPass },
+        ...prev.filter((item) => item.ticket_id !== ticket.ticket_id),
+      ]);
       if (ticket.position_in_line <= 2 && chimesEnabled) {
         playTurnChime("approaching");
       }
-      if (token && user) {
+      if (token && user && user.role === "CUSTOMER") {
         void refreshCustomerState(token, user.role);
       }
     },

@@ -15,6 +15,7 @@ import {
 import { api, ApiError } from "../api/client";
 import { PriorityPassCheckoutModal } from "../components/PriorityPassCheckoutModal";
 import { CustomerLayout } from "../components/layout/CustomerLayout";
+import { translateApiError } from "../i18n/errorCodes";
 import {
   Badge,
   Button,
@@ -45,6 +46,7 @@ export function StoreDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [alreadyInQueue, setAlreadyInQueue] = useState(false);
   const [priorityPass, setPriorityPass] = useState(false);
   const [checkoutQueue, setCheckoutQueue] = useState<QueueInfo | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
@@ -93,23 +95,29 @@ export function StoreDetailPage() {
       .catch(() => setSlotsData(null));
   }, [slotQueue, slotDate]);
 
-  const performJoin = async (queue: QueueInfo, usePriority: boolean) => {
+  const performJoin = async (queue: QueueInfo, usePriority: boolean, rethrow = false) => {
     if (!token || !user) {
       navigate("/login", { state: { from: `/store/${id ?? ""}` } });
       return;
     }
     if (user.role !== "CUSTOMER") {
-      setActionError("Sign in with a Customer account to join virtual queues.");
+      const msg = t("errors.FORBIDDEN");
+      setActionError(msg);
+      if (rethrow) throw new Error(msg);
       return;
     }
     setActionBusy(true);
     setActionError(null);
+    setAlreadyInQueue(false);
     try {
       const res = await api.joinQueue(token, queue.queue_id, usePriority);
       registerJoinedTicket(res.ticket, res.qr_pass);
       navigate(`/ticket/${res.ticket.ticket_id}`);
     } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : "Unable to join queue.");
+      const msg = translateApiError(t, err);
+      setAlreadyInQueue(err instanceof ApiError && err.code === "ALREADY_IN_QUEUE");
+      setActionError(msg);
+      if (rethrow) throw new Error(msg);
     } finally {
       setActionBusy(false);
     }
@@ -231,11 +239,25 @@ export function StoreDetailPage() {
             </Card>
 
             {actionError && (
-              <ErrorState
-                title="Couldn't complete request"
-                message={actionError}
-                onRetry={() => setActionError(null)}
-              />
+              <div style={{ display: "grid", gap: 8 }}>
+                <ErrorState
+                  title="Queue join"
+                  message={actionError}
+                  onRetry={() => {
+                    setActionError(null);
+                    setAlreadyInQueue(false);
+                  }}
+                />
+                {alreadyInQueue && (
+                  <div>
+                    <Link to="/ticket/active">
+                      <Button variant="primary" size="sm">
+                        View My Active Ticket
+                      </Button>
+                    </Link>
+                  </div>
+                )}
+              </div>
             )}
 
             {/* Priority Pass Toggle */}
@@ -443,7 +465,7 @@ export function StoreDetailPage() {
           onClose={() => setCheckoutQueue(null)}
           onConfirm={async () => {
             if (checkoutQueue) {
-              await performJoin(checkoutQueue, true);
+              await performJoin(checkoutQueue, true, true);
             }
           }}
         />

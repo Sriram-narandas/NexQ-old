@@ -67,12 +67,24 @@ export function LiveTicketPage() {
     storedGuest?.ticket ?? null
   );
   const [guestQr, setGuestQr] = useState<QRPass | null>(storedGuest?.qr_pass ?? null);
-  const [guestToken] = useState<string | null>(storedGuest?.ticket_token ?? null);
+  const [guestToken, setGuestToken] = useState<string | null>(storedGuest?.ticket_token ?? null);
   const [guestLoading, setGuestLoading] = useState(Boolean(storedGuest));
   const [guestError, setGuestError] = useState<string | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [leaveBusy, setLeaveBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  // Sync guest ticket & scoped token whenever the URL :id param changes
+  useEffect(() => {
+    if (isFullCustomer) return;
+    const latest =
+      id && id !== "active" ? getGuestTicket(id) : getLatestGuestTicket();
+    setGuestTicket(latest?.ticket ?? null);
+    setGuestQr(latest?.qr_pass ?? null);
+    setGuestToken(latest?.ticket_token ?? null);
+    setGuestLoading(Boolean(latest));
+    setGuestError(null);
+  }, [id, isFullCustomer]);
 
   const fetchGuestTicket = useCallback(async () => {
     if (!storedGuest || isFullCustomer) return;
