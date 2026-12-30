@@ -1,12 +1,22 @@
 {
   "appTitle": "NexQ",
   "appTagline": "Discover · Navigate · Queue · Experience",
+  "common": {
+    "loading": "Loading…",
+    "cancel": "Cancel",
+    "copy": "Copy",
+    "retry": "Retry",
+    "save": "Save",
+    "close": "Close",
+    "dismiss": "Dismiss"
+  },
   "nav": {
     "discover": "Discover Map",
     "myTicket": "Live Ticket & QR",
     "rewards": "Loyalty & Badges",
     "staffPortal": "Staff Counter Portal",
     "ownerPortal": "Owner ML & Analytics",
+    "adminPortal": "Admin Moderation",
     "signIn": "Sign In",
     "signOut": "Sign Out",
     "liveWs": "Live Sync",
@@ -41,8 +51,12 @@
     "joinNow": "Join Queue Now",
     "posterTitle": "Walk-In Queue Join QR Poster",
     "downloadPoster": "Download QR Poster (PNG)",
+    "printPoster": "Print Poster",
     "copyLink": "Copy Join Link",
-    "openLink": "Open Link"
+    "openLink": "Open Link",
+    "step1": "Scan",
+    "step2": "Enter Name",
+    "step3": "Track Live"
   },
   "discover": {
     "searchHeading": "Nearby Service Venues",
@@ -58,7 +72,7 @@
     "bookSlot": "Book Advance Slot",
     "gatekeeperPaused": "Queue Gatekeeper Paused — Advance Slots Only",
     "mlModel": "ML Model",
-    "coldStart": "Analytical Fallback",
+    "coldStart": "Estimated (new venue)",
     "crowdGreen": "Low Crowd",
     "crowdAmber": "Moderate Crowd",
     "crowdRed": "Peak Crowd",
@@ -100,6 +114,7 @@
     "title": "Zero-Hardware Counter Operations",
     "counters": "Counters",
     "callNext": "Call Next",
+    "recall": "Recall",
     "markCompleted": "Mark Completed",
     "noShow": "Decline / No-Show",
     "gatekeeper": "Queue Gatekeeper",
@@ -111,7 +126,11 @@
     "startCamera": "Start Webcam Scanner",
     "stopCamera": "Stop Camera",
     "manualTokenPlaceholder": "Or paste QR token (NEXQ.NQ-1-101...)",
-    "verifyToken": "Verify QR Check-In"
+    "verifyToken": "Verify QR Check-In",
+    "qrValid": "VALID CHECK-IN",
+    "qrReplay": "ALREADY USED (REPLAY REJECTED)",
+    "qrExpired": "EXPIRED TOKEN",
+    "qrWrongStore": "WRONG STORE"
   },
   "owner": {
     "title": "Owner Analytics & Per-Queue ML Retraining",
@@ -127,5 +146,76 @@
     "lastTrained": "Last Trained",
     "deployedModel": "Active Regressor",
     "qrAudit": "Rejected / Replay QR Security Log"
+  },
+  "tv": {
+    "nowServing": "NOW SERVING",
+    "nextInLine": "NEXT IN LINE",
+    "enableSound": "Enable Sound",
+    "soundOn": "Sound On",
+    "scanToJoin": "Scan to Join Queue",
+    "waiting": "Waiting"
+  },
+  "pwa": {
+    "title": "Background Turn Alerts",
+    "subtitleLive": "Get notified when you are next, even when switching apps.",
+    "subtitleStub": "Notifications ready; in-tab Web Audio chimes stay active until VAPID keys are configured.",
+    "enableBtn": "Enable Alerts",
+    "enabled": "Alerts On",
+    "unsupported": "Browser notifications are unavailable here. Audio chimes remain active.",
+    "denied": "Notification permission was denied. Turn chimes remain active in-tab.",
+    "subscribed": "Background turn alerts enabled!",
+    "chimeFallback": "In-tab Web Audio turn chimes are enabled as your alert fallback.",
+    "iosHint": "On iOS 16.4+ Safari, tap Share → Add to Home Screen and open NexQ from the home screen icon for background push alerts."
+  },
+  "priority": {
+    "title": "Priority Pass Review",
+    "sandboxBadge": "Demo / Sandbox Mode",
+    "fastTrack": "Fast-Track Priority",
+    "disclaimer": "No real payment is charged. This sandbox checkout simulates Priority Pass confirmation and issues a demo receipt.",
+    "venue": "Venue",
+    "service": "Service",
+    "feeLabel": "Sandbox Fee",
+    "confirmBtn": "Confirm Priority Pass (Demo)",
+    "receiptTitle": "Demo Receipt Issued"
+  },
+  "admin": {
+    "title": "Platform Admin",
+    "signInTitle": "Admin sign-in required",
+    "signInDesc": "Sign in with a platform administrator account to review and moderate stores.",
+    "accessTitle": "Admin access unavailable",
+    "heading": "Store Approval & Verification",
+    "subheading": "Approve, verify, or suspend venues so unapproved stores never appear on the discovery map.",
+    "colStore": "Store",
+    "colOwner": "Owner",
+    "colStatus": "Status",
+    "colActions": "Actions",
+    "verified": "Verified",
+    "approveVerify": "Approve & Verify",
+    "suspend": "Suspend"
+  },
+  "errors": {
+    "UNAUTHORIZED": "Please sign in to continue.",
+    "FORBIDDEN": "You do not have permission for this action.",
+    "NOT_FOUND": "The requested item could not be found.",
+    "VALIDATION_ERROR": "Please check your inputs and try again.",
+    "QUEUE_GATEKEEPER_PAUSED": "This queue is temporarily paused. Please try again shortly or book a slot.",
+    "ALREADY_IN_QUEUE": "You already have an active ticket in this queue.",
+    "SLOT_FULL": "That appointment slot is full. Please choose another time.",
+    "COUNTER_BUSY": "This counter or queue is currently busy.",
+    "NO_WAITING_TICKETS": "There are no waiting tickets right now.",
+    "QR_INVALID_SIGNATURE": "Invalid or tampered QR check-in token.",
+    "QR_EXPIRED": "This QR check-in pass has expired.",
+    "QR_REPLAY_DETECTED": "This single-use QR pass has already been used.",
+    "INSUFFICIENT_POINTS": "Not enough loyalty points for this reward.",
+    "DUPLICATE_FEEDBACK": "You have already rated this visit.",
+    "INSUFFICIENT_TRAINING_DATA": "Need at least 30 completed logs to train the ML model.",
+    "RATE_LIMITED": "Too many requests. Please wait a minute and retry.",
+    "SECTOR_EXISTS": "A sector with this name already exists.",
+    "TICKET_NOT_WAITING": "This ticket can no longer be cancelled.",
+    "APPOINTMENT_NOT_BOOKED": "This appointment can no longer be cancelled.",
+    "INVALID_CREDENTIALS": "Invalid email or password.",
+    "EMAIL_OR_PHONE_EXISTS": "An account with that email or phone already exists.",
+    "HTTP_ERROR": "Something went wrong. Please retry.",
+    "NETWORK_ERROR": "Unable to reach the server. Check your connection and retry."
   }
 }

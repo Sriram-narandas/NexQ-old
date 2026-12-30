@@ -1,4 +1,5 @@
 import type {
+  AdminBusinessRow,
   AppointmentInfo,
   AuthResponse,
   BusinessCategory,
@@ -8,6 +9,7 @@ import type {
   GuestJoinResponse,
   OwnerDashboard,
   PublicQueueInfo,
+  PushConfig,
   QRPass,
   QueueInfo,
   RedemptionItem,
@@ -422,4 +424,89 @@ export const api = {
       { method: "POST" },
       token
     ),
+
+  updateBusinessSettings: (
+    token: string,
+    businessId: string,
+    payload: {
+      is_open?: boolean;
+      operating_hours?: string;
+      holiday_note?: string;
+      green_max_waiting?: number;
+      green_max_wait_mins?: number;
+      amber_max_waiting?: number;
+      amber_max_wait_mins?: number;
+    }
+  ) =>
+    request<{ business: Record<string, unknown> }>(
+      `/api/v1/businesses/${businessId}/settings`,
+      { method: "PATCH", body: JSON.stringify(payload) },
+      token
+    ),
+
+  createBusinessQueue: (
+    token: string,
+    businessId: string,
+    payload: {
+      service_type: string;
+      default_service_mins?: number;
+      num_counters?: number;
+    }
+  ) =>
+    request<{ queue: Record<string, unknown>; counters: unknown[] }>(
+      `/api/v1/businesses/${businessId}/queues`,
+      { method: "POST", body: JSON.stringify(payload) },
+      token
+    ),
+
+  createBusinessCounter: (
+    token: string,
+    businessId: string,
+    payload: { queue_id: string; label?: string }
+  ) =>
+    request<{ counter: Record<string, unknown> }>(
+      `/api/v1/businesses/${businessId}/counters`,
+      { method: "POST", body: JSON.stringify(payload) },
+      token
+    ),
+
+  adminListBusinesses: (token: string) =>
+    request<{ count: number; businesses: AdminBusinessRow[] }>(
+      "/api/v1/admin/businesses",
+      {},
+      token
+    ),
+
+  adminUpdateBusinessStatus: (
+    token: string,
+    businessId: string,
+    payload: { approval_status: "APPROVED" | "PENDING" | "SUSPENDED"; is_verified?: boolean }
+  ) =>
+    request<{ business: Record<string, unknown> }>(
+      `/api/v1/admin/businesses/${businessId}/status`,
+      { method: "PATCH", body: JSON.stringify(payload) },
+      token
+    ),
+
+  getPushConfig: () => request<PushConfig>("/api/v1/notifications/push/config"),
+
+  subscribePush: (
+    token: string | null | undefined,
+    payload: {
+      endpoint: string;
+      keys: { p256dh: string; auth: string };
+      user_agent?: string;
+    }
+  ) =>
+    request<{ subscribed: boolean; subscription_id: string; vapid_configured: boolean }>(
+      "/api/v1/notifications/push/subscribe",
+      { method: "POST", body: JSON.stringify(payload) },
+      token
+    ),
+
+  unsubscribePush: (endpoint: string) =>
+    request<{ unsubscribed: boolean }>("/api/v1/notifications/push/unsubscribe", {
+      method: "DELETE",
+      body: JSON.stringify({ endpoint }),
+    }),
 };

@@ -13,10 +13,13 @@ from app.config import get_settings
 from app.db import close_pool, get_db_diagnostics, get_pool, init_pool
 from app.errors import register_exception_handlers
 from app.ml_predictor import model_cache
+from app.modules.appointments.router import router as appointments_router
 from app.modules.auth.router import router as auth_router
+from app.modules.businesses.router import router as businesses_router
 from app.modules.counter_staff.router import router as staff_router
 from app.modules.discovery.router import router as discovery_router
 from app.modules.ml_engine.router import router as ml_router
+from app.modules.notifications.push_router import router as push_router
 from app.modules.notifications.router import router as notifications_router
 from app.modules.qr_checkin.router import router as qr_router
 from app.modules.queue.router import router as queue_router
@@ -50,12 +53,15 @@ register_exception_handlers(app)
 
 app.include_router(auth_router)
 app.include_router(discovery_router)
+app.include_router(businesses_router)
 app.include_router(queue_router)
+app.include_router(appointments_router)
 app.include_router(qr_router)
 app.include_router(staff_router)
 app.include_router(rewards_router)
 app.include_router(ml_router)
 app.include_router(notifications_router)
+app.include_router(push_router)
 
 
 @app.get("/api/v1/ping", tags=["Health"])

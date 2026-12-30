@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { QRCodeSVG } from "qrcode.react";
 import { Clock, Users, Volume2, VolumeX, Zap } from "lucide-react";
 import { api, ApiError } from "../api/client";
@@ -20,6 +21,7 @@ import { playTurnChime, unlockAudio } from "../utils/audioChime";
 
 export function TvDisplayStubPage() {
   const { storeId } = useParams<{ storeId: string }>();
+  const { t } = useTranslation();
   const [board, setBoard] = useState<StoreTvBoard | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -157,7 +159,7 @@ export function TvDisplayStubPage() {
             onClick={() => void handleToggleSound()}
           >
             {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
-            {soundEnabled ? "Sound On" : "Enable Sound"}
+            {soundEnabled ? t("tv.soundOn") : t("tv.enableSound")}
           </Button>
           <ThemeToggle />
           <div className="tv-clock mono">{clockText}</div>
@@ -186,7 +188,7 @@ export function TvDisplayStubPage() {
         <main className="tv-board-grid">
           {/* Left: Oversized NOW SERVING */}
           <section className="tv-panel tv-serving-panel">
-            <div className="tv-section-label">NOW SERVING</div>
+            <div className="tv-section-label">{t("tv.nowServing")}</div>
 
             {primaryServing ? (
               <div className="tv-hero-serving">
@@ -228,7 +230,7 @@ export function TvDisplayStubPage() {
               <div className="tv-stat-box">
                 <Users size={22} color="var(--primary)" />
                 <div>
-                  <div className="kpi-label">Waiting</div>
+                  <div className="kpi-label">{t("tv.waiting")}</div>
                   <div className="tv-stat-value">{totalWaiting}</div>
                 </div>
               </div>
@@ -245,7 +247,7 @@ export function TvDisplayStubPage() {
           {/* Right: NEXT IN LINE + Store Walk-In QR */}
           <aside className="tv-side-column">
             <section className="tv-panel" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-              <div className="tv-section-label">NEXT IN LINE</div>
+              <div className="tv-section-label">{t("tv.nextInLine")}</div>
               {nextUp.length === 0 ? (
                 <div style={{ flex: 1, display: "grid", placeItems: "center", color: "var(--text-muted)", fontSize: 18, fontWeight: 600 }}>
                   Queue is currently clear
@@ -286,7 +288,7 @@ export function TvDisplayStubPage() {
               </div>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: "clamp(15px, 1.4vw, 20px)", fontWeight: 800 }}>
-                  Scan to Join Queue
+                  {t("tv.scanToJoin")}
                 </div>
                 <div style={{ fontSize: 13, color: "var(--text-muted)", marginTop: 4 }}>
                   No app or sign-up needed. Track your token live on your phone.

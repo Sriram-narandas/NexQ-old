@@ -1,4 +1,5 @@
 import { Route, Routes } from "react-router-dom";
+import { AdminPage } from "./pages/AdminPage";
 import { DiscoverPage } from "./pages/DiscoverPage";
 import { JoinStubPage } from "./pages/JoinStubPage";
 import { LiveTicketPage } from "./pages/LiveTicketPage";
@@ -21,9 +22,10 @@ export function App() {
       <Route path="/rewards" element={<RewardsPage />} />
       <Route path="/login" element={<LoginPage />} />
 
-      {/* Staff & Owner Protected Workspaces */}
+      {/* Staff, Owner & Admin Protected Workspaces */}
       <Route path="/staff" element={<StaffPage />} />
       <Route path="/owner" element={<OwnerPage />} />
+      <Route path="/admin" element={<AdminPage />} />
 
       {/* Phase 2 Reserved Stub Routes */}
       <Route path="/join/:storeId" element={<JoinStubPage />} />

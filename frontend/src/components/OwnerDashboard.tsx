@@ -67,6 +67,35 @@ export function OwnerDashboard({ token }: OwnerDashboardProps) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // Operating hours & dynamic thresholds editing state
+  const [editBizId, setEditBizId] = useState<string>("");
+  const [editHours, setEditHours] = useState<string>("09:00 - 20:00");
+  const [editIsOpen, setEditIsOpen] = useState<boolean>(true);
+  const [editHolidayNote, setEditHolidayNote] = useState<string>("");
+  const [savingSettings, setSavingSettings] = useState<boolean>(false);
+
+  const handleSaveBusinessSettings = async (e: FormEvent) => {
+    e.preventDefault();
+    const targetId = editBizId || data?.businesses[0]?.business_id;
+    if (!targetId) return;
+    setSavingSettings(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await api.updateBusinessSettings(token, targetId, {
+        is_open: editIsOpen,
+        operating_hours: editHours.trim(),
+        holiday_note: editHolidayNote.trim(),
+      });
+      setNotice("Saved operating hours and store status.");
+      await loadDashboard();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to save store settings.");
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
   // Dynamic Sector Builder state
   const [newSectorName, setNewSectorName] = useState("");
   const [newSectorMins, setNewSectorMins] = useState(6);
@@ -695,6 +724,71 @@ export function OwnerDashboard({ token }: OwnerDashboardProps) {
                 </div>
               </div>
             </div>
+          </Card>
+
+          <Card>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 12 }}>
+              <h3 style={{ margin: 0, fontSize: 17 }}>Update Operating Hours &amp; Status</h3>
+              <Link to="/admin">
+                <Button variant="secondary" size="sm">Open Admin Moderation</Button>
+              </Link>
+            </div>
+            <form onSubmit={handleSaveBusinessSettings} className="grid-4" style={{ alignItems: "end" }}>
+              <div>
+                <label className="field-label">Venue</label>
+                <select
+                  className="select"
+                  value={editBizId || data.businesses[0]?.business_id || ""}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setEditBizId(id);
+                    const b = data.businesses.find((x) => x.business_id === id);
+                    if (b) {
+                      setEditHours(b.operating_hours);
+                      setEditIsOpen(b.is_open);
+                    }
+                  }}
+                >
+                  {data.businesses.map((b) => (
+                    <option key={b.business_id} value={b.business_id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="field-label">Operating Hours</label>
+                <input
+                  className="input"
+                  value={editHours}
+                  onChange={(e) => setEditHours(e.target.value)}
+                  placeholder="09:00 - 20:00"
+                />
+              </div>
+              <div>
+                <label className="field-label">Holiday Note (optional)</label>
+                <input
+                  className="input"
+                  value={editHolidayNote}
+                  onChange={(e) => setEditHolidayNote(e.target.value)}
+                  placeholder="e.g. Closed Sunday"
+                />
+              </div>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, fontWeight: 600, minHeight: 44 }}>
+                  <input
+                    type="checkbox"
+                    checked={editIsOpen}
+                    onChange={(e) => setEditIsOpen(e.target.checked)}
+                    style={{ width: 18, height: 18 }}
+                  />
+                  Open
+                </label>
+                <Button type="submit" variant="primary" size="sm" disabled={savingSettings}>
+                  {savingSettings ? "Saving…" : "Save"}
+                </Button>
+              </div>
+            </form>
           </Card>
 
           <Card padding="none">

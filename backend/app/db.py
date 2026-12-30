@@ -74,11 +74,48 @@ async def _check_connection(conn: AsyncConnection) -> None:
 
 
 async def ensure_schema_updates(pool: AsyncConnectionPool) -> None:
-    """Apply backward-compatible schema additions cleanly on startup."""
+    """Apply backward-compatible Phase 2/3 schema additions cleanly on startup."""
     async with pool.connection() as conn:
         async with conn.cursor() as cur:
             await cur.execute(
                 "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_guest BOOLEAN NOT NULL DEFAULT FALSE;"
+            )
+            await cur.execute(
+                "ALTER TYPE user_role ADD VALUE IF NOT EXISTS 'ADMIN';"
+            )
+            await cur.execute(
+                "ALTER TABLE businesses ADD COLUMN IF NOT EXISTS approval_status VARCHAR(20) NOT NULL DEFAULT 'APPROVED';"
+            )
+            await cur.execute(
+                "ALTER TABLE businesses ADD COLUMN IF NOT EXISTS is_verified BOOLEAN NOT NULL DEFAULT TRUE;"
+            )
+            await cur.execute(
+                "ALTER TABLE businesses ADD COLUMN IF NOT EXISTS holiday_note TEXT;"
+            )
+            await cur.execute(
+                "ALTER TABLE businesses ADD COLUMN IF NOT EXISTS green_max_waiting INTEGER NOT NULL DEFAULT 5;"
+            )
+            await cur.execute(
+                "ALTER TABLE businesses ADD COLUMN IF NOT EXISTS green_max_wait_mins DOUBLE PRECISION NOT NULL DEFAULT 15.0;"
+            )
+            await cur.execute(
+                "ALTER TABLE businesses ADD COLUMN IF NOT EXISTS amber_max_waiting INTEGER NOT NULL DEFAULT 15;"
+            )
+            await cur.execute(
+                "ALTER TABLE businesses ADD COLUMN IF NOT EXISTS amber_max_wait_mins DOUBLE PRECISION NOT NULL DEFAULT 35.0;"
+            )
+            await cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS push_subscriptions (
+                    subscription_id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    user_id UUID REFERENCES users(user_id) ON DELETE CASCADE,
+                    endpoint TEXT UNIQUE NOT NULL,
+                    p256dh TEXT NOT NULL,
+                    auth TEXT NOT NULL,
+                    user_agent TEXT,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+                """
             )
         await conn.commit()
 

@@ -13,6 +13,7 @@ import {
   Zap,
 } from "lucide-react";
 import { api, ApiError } from "../api/client";
+import { PriorityPassCheckoutModal } from "../components/PriorityPassCheckoutModal";
 import { CustomerLayout } from "../components/layout/CustomerLayout";
 import {
   Badge,
@@ -45,6 +46,7 @@ export function StoreDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [priorityPass, setPriorityPass] = useState(false);
+  const [checkoutQueue, setCheckoutQueue] = useState<QueueInfo | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
   // Appointment modal state
@@ -91,7 +93,7 @@ export function StoreDetailPage() {
       .catch(() => setSlotsData(null));
   }, [slotQueue, slotDate]);
 
-  const handleJoin = async (queue: QueueInfo) => {
+  const performJoin = async (queue: QueueInfo, usePriority: boolean) => {
     if (!token || !user) {
       navigate("/login", { state: { from: `/store/${id ?? ""}` } });
       return;
@@ -103,7 +105,7 @@ export function StoreDetailPage() {
     setActionBusy(true);
     setActionError(null);
     try {
-      const res = await api.joinQueue(token, queue.queue_id, priorityPass);
+      const res = await api.joinQueue(token, queue.queue_id, usePriority);
       registerJoinedTicket(res.ticket, res.qr_pass);
       navigate(`/ticket/${res.ticket.ticket_id}`);
     } catch (err) {
@@ -111,6 +113,18 @@ export function StoreDetailPage() {
     } finally {
       setActionBusy(false);
     }
+  };
+
+  const handleJoin = async (queue: QueueInfo) => {
+    if (!token || !user) {
+      navigate("/login", { state: { from: `/store/${id ?? ""}` } });
+      return;
+    }
+    if (priorityPass) {
+      setCheckoutQueue(queue);
+      return;
+    }
+    await performJoin(queue, false);
   };
 
   const handleBookSlot = async () => {
@@ -285,12 +299,12 @@ export function StoreDetailPage() {
                     </div>
 
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                      {q.ml_mode === "MODEL" ? (
+                      {q.prediction_source === "cold_start_heuristic" || q.ml_mode === "COLD_START" ? (
+                        <Badge variant="amber">Estimated (new venue)</Badge>
+                      ) : (
                         <Badge variant="blue">
                           <Sparkles size={12} /> ML Model: {q.ml_algorithm}
                         </Badge>
-                      ) : (
-                        <Badge variant="amber">Estimated (new venue)</Badge>
                       )}
                       {q.is_gatekeeper_paused && (
                         <Badge variant="red">
@@ -420,6 +434,19 @@ export function StoreDetailPage() {
             </div>
           </div>
         </Modal>
+
+        {/* Priority Pass Demo / Sandbox Checkout Modal */}
+        <PriorityPassCheckoutModal
+          open={Boolean(checkoutQueue)}
+          businessName={business?.name ?? ""}
+          serviceType={checkoutQueue?.service_type ?? ""}
+          onClose={() => setCheckoutQueue(null)}
+          onConfirm={async () => {
+            if (checkoutQueue) {
+              await performJoin(checkoutQueue, true);
+            }
+          }}
+        />
       </div>
     </CustomerLayout>
   );

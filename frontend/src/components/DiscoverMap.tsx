@@ -258,7 +258,9 @@ export function DiscoverMap({
     return filteredBusinesses.map((b) => {
       const primaryQueue = b.queues[0];
       const allPaused = b.queues.length > 0 && b.queues.every((q) => q.is_gatekeeper_paused);
-      const isColdStart = primaryQueue?.ml_mode === "COLD_START";
+      const isColdStart =
+        primaryQueue?.prediction_source === "cold_start_heuristic" ||
+        primaryQueue?.ml_mode === "COLD_START";
       const isSelected = selectedId === b.business_id;
 
       return (

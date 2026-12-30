@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { api, ApiError } from "../api/client";
 import { LiveTicketPanel } from "../components/LiveTicketPanel";
+import { PushAlertBanner } from "../components/PushAlertBanner";
 import { CustomerLayout } from "../components/layout/CustomerLayout";
 import {
   Badge,
@@ -148,21 +149,25 @@ export function LiveTicketPage() {
           <Skeleton height={120} />
         </div>
       ) : isFullCustomer && token ? (
-        <LiveTicketPanel
-          token={token}
-          tickets={tickets}
-          appointments={appointments}
-          selectedTicketId={id}
-          wsStatus={wsStatus}
-          chimesEnabled={chimesEnabled}
-          onToggleChimes={setChimesEnabled}
-          feedbackTicket={feedbackTicket}
-          onDismissFeedback={() => setFeedbackTicket(null)}
-          onOpenFeedback={(tk) => setFeedbackTicket(tk)}
-          onRefresh={() => refreshCustomerState()}
-        />
+        <div style={{ display: "grid", gap: 16 }}>
+          <PushAlertBanner />
+          <LiveTicketPanel
+            token={token}
+            tickets={tickets}
+            appointments={appointments}
+            selectedTicketId={id}
+            wsStatus={wsStatus}
+            chimesEnabled={chimesEnabled}
+            onToggleChimes={setChimesEnabled}
+            feedbackTicket={feedbackTicket}
+            onDismissFeedback={() => setFeedbackTicket(null)}
+            onOpenFeedback={(tk) => setFeedbackTicket(tk)}
+            onRefresh={() => refreshCustomerState()}
+          />
+        </div>
       ) : guestTicket && guestToken ? (
         <div style={{ display: "grid", gap: 16, maxWidth: 820, margin: "0 auto" }}>
+          <PushAlertBanner />
           {guestError && (
             <ErrorState
               title="Ticket refresh failed"

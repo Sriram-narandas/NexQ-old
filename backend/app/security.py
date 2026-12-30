@@ -171,6 +171,14 @@ def require_role(*allowed_roles: str):
     return _guard
 
 
+async def require_admin(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+    """Allow dedicated ADMIN role OR emails explicitly configured in ADMIN_EMAILS."""
+    settings = get_settings()
+    if user["role"] == "ADMIN" or str(user.get("email", "")).lower() in settings.admin_emails_list:
+        return user
+    raise AppError("FORBIDDEN", "Platform admin access required.", 403)
+
+
 def sign_qr_token(
     subject_id: str,
     queue_id: UUID | str,

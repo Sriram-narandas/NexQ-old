@@ -19,5 +19,43 @@ services:
       retries: 12
       start_period: 10s
 
+  backend:
+    profiles: ["full"]
+    build:
+      context: .
+      dockerfile: ./backend/Dockerfile
+    container_name: nexq-backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-nexq}:${POSTGRES_PASSWORD:-nexq_secret_pass}@db:5432/${POSTGRES_DB:-nexq}
+      SECRET_KEY: ${SECRET_KEY:-nexq-dev-secret-key-please-rotate-in-production-2026-abcdef123456}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-owner@nexq.app}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@nexq.app}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./models:/app/models
+
+  frontend:
+    profiles: ["full"]
+    build:
+      context: .
+      dockerfile: ./frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+        VITE_WS_BASE_URL: ${VITE_WS_BASE_URL:-ws://localhost:8000}
+    container_name: nexq-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
+
 volumes:
   nexq_pgdata:

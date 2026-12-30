@@ -17,6 +17,7 @@ import {
   Zap,
 } from "lucide-react";
 import { api, ApiError } from "../api/client";
+import { translateApiError } from "../i18n/errorCodes";
 import type { CounterStatus, StaffWorkspace } from "../types";
 import { playCheckInTone, playTurnChime } from "../utils/audioChime";
 import { buildStoreJoinUrl, QueueQRPosterModal } from "./QueueQRPosterModal";
@@ -86,8 +87,8 @@ export function StaffPortal({ token, businessId }: StaffPortalProps) {
       playCheckInTone("valid");
       setQrResult({
         kind: "valid",
-        headline: "VALID CHECK-IN",
-        detail: `${res.customer_name} (${res.ticket_id ?? res.appointment_id}) · +${res.points_awarded} pts · Streak ${res.on_time_streak}`,
+        headline: t("staff.qrValid"),
+        detail: `${res.customer_name} (${res.ticket_id ?? res.appointment_id}) · +${res.points_awarded} ${t("rewards.pts")} · ${t("rewards.streak")}: ${res.on_time_streak}`,
       });
       setManualToken("");
       await loadWorkspace();
@@ -97,37 +98,37 @@ export function StaffPortal({ token, businessId }: StaffPortalProps) {
           playCheckInTone("replay");
           setQrResult({
             kind: "replay",
-            headline: "ALREADY USED (REPLAY REJECTED)",
-            detail: err.message,
+            headline: t("staff.qrReplay"),
+            detail: translateApiError(t, err),
           });
         } else if (err.code === "QR_EXPIRED") {
           playCheckInTone("expired");
           setQrResult({
             kind: "expired",
-            headline: "EXPIRED TOKEN",
-            detail: err.message,
+            headline: t("staff.qrExpired"),
+            detail: translateApiError(t, err),
           });
         } else if (err.status === 403 || err.code === "FORBIDDEN") {
           playCheckInTone("wrong_store");
           setQrResult({
             kind: "wrong_store",
-            headline: "WRONG STORE",
-            detail: "This QR pass belongs to a different business and cannot be verified here.",
+            headline: t("staff.qrWrongStore"),
+            detail: translateApiError(t, err),
           });
         } else {
           playCheckInTone("invalid");
           setQrResult({
             kind: "invalid",
-            headline: `INVALID QR (${err.code})`,
-            detail: err.message,
+            headline: `${err.code}`,
+            detail: translateApiError(t, err),
           });
         }
       } else {
         playCheckInTone("invalid");
         setQrResult({
           kind: "invalid",
-          headline: "VERIFICATION FAILED",
-          detail: "Couldn't reach the verification server. Please retry.",
+          headline: t("errors.NETWORK_ERROR"),
+          detail: t("errors.NETWORK_ERROR"),
         });
       }
     } finally {

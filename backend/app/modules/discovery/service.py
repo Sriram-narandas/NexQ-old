@@ -10,7 +10,7 @@ from uuid import UUID
 from psycopg import AsyncConnection
 
 from app.errors import AppError
-from app.ml_predictor import classify_crowd_pin, predict_wait_mins
+from app.ml_predictor import classify_crowd_pin, predict_wait_with_source
 
 
 def normalize_sector_code(name: str) -> str:
@@ -140,7 +140,7 @@ async def _enrich_queues_for_businesses(
     for row in rows:
         waiting = int(row["waiting_count"])
         active_cnt = int(row["active_counters"])
-        est_wait, ml_mode = predict_wait_mins(
+        est_wait, ml_mode, source = predict_wait_with_source(
             queue_id=row["queue_id"],
             people_ahead=waiting,
             active_counters=active_cnt,
@@ -164,6 +164,7 @@ async def _enrich_queues_for_businesses(
                 "est_wait_mins": est_wait,
                 "crowd_pin": pin,
                 "ml_mode": ml_mode,
+                "prediction_source": source,
                 "ml_algorithm": row["ml_algorithm"] or "ColdStart",
                 "ml_mae": row["ml_mae"],
                 "ml_rmse": row["ml_rmse"],
@@ -184,7 +185,8 @@ async def discover_businesses(
 ) -> dict[str, Any]:
     radius_meters = max(radius_km, 0.1) * 1000.0
     clauses = [
-        "ST_DWithin(b.location, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography, %s)"
+        "ST_DWithin(b.location, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography, %s)",
+        "b.approval_status = 'APPROVED'",
     ]
     params: list[Any] = [lng, lat, radius_meters]
 

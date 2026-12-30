@@ -120,6 +120,11 @@ def build_feature_vector(
     )
 
 
+def prediction_source_label(ml_mode: str) -> str:
+    """Explicit prediction source flag for UI badges: 'ml' vs. 'cold_start_heuristic'."""
+    return "ml" if ml_mode == "MODEL" else "cold_start_heuristic"
+
+
 def predict_wait_mins(
     queue_id: UUID | str,
     people_ahead: int,
@@ -151,3 +156,27 @@ def predict_wait_mins(
             return round(max(0.5, pred), 2), "MODEL"
 
     return compute_fallback_wait(people_ahead, active_counters, default_service_mins), "COLD_START"
+
+
+def predict_wait_with_source(
+    queue_id: UUID | str,
+    people_ahead: int,
+    active_counters: int,
+    service_type_code: int,
+    default_service_mins: float,
+    rolling_avg_service_mins: float,
+    completed_logs_count: int = 0,
+    at_time: datetime | None = None,
+) -> tuple[float, str, str]:
+    """Return (est_wait_mins, ml_mode, source) where source is 'ml' or 'cold_start_heuristic'."""
+    est, mode = predict_wait_mins(
+        queue_id=queue_id,
+        people_ahead=people_ahead,
+        active_counters=active_counters,
+        service_type_code=service_type_code,
+        default_service_mins=default_service_mins,
+        rolling_avg_service_mins=rolling_avg_service_mins,
+        completed_logs_count=completed_logs_count,
+        at_time=at_time,
+    )
+    return est, mode, prediction_source_label(mode)

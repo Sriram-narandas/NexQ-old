@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     QR_EXPIRY_MINUTES: int = 120
     MODELS_DIR: str = str(ROOT_DIR / "models")
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+    ADMIN_EMAILS: str = "owner@nexq.app"
+    VAPID_PUBLIC_KEY: str = ""
+    VAPID_PRIVATE_KEY: str = ""
+    VAPID_SUBJECT: str = "mailto:admin@nexq.app"
 
     @property
     def models_path(self) -> Path:
@@ -37,6 +41,14 @@ class Settings(BaseSettings):
     @property
     def cors_origins_list(self) -> list[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+    @property
+    def admin_emails_list(self) -> set[str]:
+        return {e.strip().lower() for e in self.ADMIN_EMAILS.split(",") if e.strip()}
+
+    @property
+    def web_push_configured(self) -> bool:
+        return bool(self.VAPID_PUBLIC_KEY.strip() and self.VAPID_PRIVATE_KEY.strip())
 
 
 @lru_cache

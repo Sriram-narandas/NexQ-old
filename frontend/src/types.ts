@@ -1,4 +1,4 @@
-export type UserRole = "CUSTOMER" | "OWNER" | "STAFF";
+export type UserRole = "CUSTOMER" | "OWNER" | "STAFF" | "ADMIN";
 export type UiLanguage = "EN" | "HI" | "TE";
 export type BusinessCategory = string;
 export type CrowdPin = "GREEN" | "AMBER" | "RED";
@@ -70,6 +70,7 @@ export interface QueueInfo {
   est_wait_mins: number;
   crowd_pin: CrowdPin;
   ml_mode: "MODEL" | "COLD_START";
+  prediction_source?: "ml" | "cold_start_heuristic";
   ml_algorithm: string;
   ml_mae: number | null;
   ml_rmse: number | null;
@@ -367,4 +368,28 @@ export interface StoreTvBoard {
     is_gatekeeper_paused: boolean;
   }>;
   updated_at: string;
+}
+
+export interface AdminBusinessRow {
+  business_id: string;
+  name: string;
+  category: BusinessCategory;
+  address: string;
+  is_open: boolean;
+  operating_hours: string;
+  approval_status: "APPROVED" | "PENDING" | "SUSPENDED";
+  is_verified: boolean;
+  reputation_score: number;
+  total_ratings: number;
+  owner_name: string;
+  owner_email: string;
+  queue_count: number;
+  created_at: string;
+}
+
+export interface PushConfig {
+  enabled: boolean;
+  vapid_public_key: string | null;
+  mode: string;
+  note: string;
 }
