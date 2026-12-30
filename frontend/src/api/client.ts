@@ -5,7 +5,9 @@ import type {
   BusinessReview,
   BusinessSummary,
   CounterStatus,
+  GuestJoinResponse,
   OwnerDashboard,
+  PublicQueueInfo,
   QRPass,
   QueueInfo,
   RedemptionItem,
@@ -14,13 +16,32 @@ import type {
   SectorInfo,
   SlotAvailability,
   StaffWorkspace,
+  StoreTvBoard,
   TicketInfo,
   UiLanguage,
   UserProfile,
   UserRole,
 } from "../types";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
+const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
+
+// Cold-start slow-request detector (>4s in-flight notifies ColdStartBanner)
+type SlowListener = (isSlow: boolean) => void;
+const slowListeners = new Set<SlowListener>();
+let activeSlowCount = 0;
+
+function notifySlowListeners() {
+  const isSlow = activeSlowCount > 0;
+  slowListeners.forEach((fn) => fn(isSlow));
+}
+
+export function subscribeSlowApi(listener: SlowListener): () => void {
+  slowListeners.add(listener);
+  listener(activeSlowCount > 0);
+  return () => {
+    slowListeners.delete(listener);
+  };
+}
 
 export class ApiError extends Error {
   code: string;
@@ -46,21 +67,39 @@ async function request<T>(
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-  });
+  let markedSlow = false;
+  const slowTimer =
+    typeof window !== "undefined"
+      ? window.setTimeout(() => {
+          markedSlow = true;
+          activeSlowCount += 1;
+          notifySlowListeners();
+        }, 4000)
+      : null;
 
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const err = body?.error;
-    throw new ApiError(
-      err?.code ?? "HTTP_ERROR",
-      err?.message ?? `Request failed (${res.status})`,
-      res.status
-    );
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+    });
+
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = body?.error;
+      throw new ApiError(
+        err?.code ?? "HTTP_ERROR",
+        err?.message ?? `Request failed (${res.status})`,
+        res.status
+      );
+    }
+    return body as T;
+  } finally {
+    if (slowTimer !== null) window.clearTimeout(slowTimer);
+    if (markedSlow) {
+      activeSlowCount = Math.max(0, activeSlowCount - 1);
+      notifySlowListeners();
+    }
   }
-  return body as T;
 }
 
 export const api = {
@@ -89,6 +128,25 @@ export const api = {
     }),
 
   me: (token: string) => request<{ user: UserProfile }>("/api/v1/auth/me", {}, token),
+
+  createGuest: (payload?: { name?: string; language?: UiLanguage }) =>
+    request<AuthResponse>("/api/v1/auth/guest", {
+      method: "POST",
+      body: JSON.stringify(payload ?? {}),
+    }),
+
+  upgradeGuest: (
+    token: string,
+    payload: { name: string; email: string; phone: string; password: string }
+  ) =>
+    request<AuthResponse>(
+      "/api/v1/auth/upgrade-guest",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+      token
+    ),
 
   updateLanguage: (token: string, language: UiLanguage) =>
     request<{ user: UserProfile }>(
@@ -138,6 +196,35 @@ export const api = {
       queues: QueueInfo[];
       recent_reviews: BusinessReview[];
     }>(`/api/v1/businesses/${businessId}`),
+
+  getBusinessBoard: (businessId: string) =>
+    request<StoreTvBoard>(`/api/v1/businesses/${businessId}/board`),
+
+  getPublicQueue: (queueId: string) =>
+    request<{ queue: PublicQueueInfo }>(`/api/v1/queues/${queueId}/public`),
+
+  guestJoinQueue: (
+    queueId: string,
+    payload: { name?: string; phone?: string; is_priority_pass?: boolean; language?: UiLanguage }
+  ) =>
+    request<GuestJoinResponse>(`/api/v1/queues/${queueId}/guest-join`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getTicketByToken: (ticketId: string, token: string) =>
+    request<{ ticket: TicketInfo; qr_pass: QRPass | null }>(
+      `/api/v1/tickets/${encodeURIComponent(ticketId)}`,
+      {},
+      token
+    ),
+
+  leaveTicketByToken: (ticketId: string, token: string) =>
+    request<{ ticket: TicketInfo }>(
+      `/api/v1/tickets/${encodeURIComponent(ticketId)}/leave`,
+      { method: "POST" },
+      token
+    ),
 
   joinQueue: (token: string, queueId: string, isPriorityPass: boolean) =>
     request<{ ticket: TicketInfo; qr_pass: QRPass }>(

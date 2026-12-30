@@ -53,3 +53,11 @@ async def business_detail(
     conn: AsyncConnection = Depends(get_db),
 ) -> dict[str, Any]:
     return await service.get_business_detail(conn, business_id)
+
+
+@router.get("/businesses/{business_id}/board")
+async def business_tv_board(
+    business_id: UUID,
+    conn: AsyncConnection = Depends(get_db),
+) -> dict[str, Any]:
+    return await service.get_business_tv_board(conn, business_id)

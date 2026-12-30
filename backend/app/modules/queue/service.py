@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 from uuid import UUID
@@ -11,8 +12,98 @@ from psycopg import AsyncConnection, AsyncCursor
 from app.config import get_settings
 from app.errors import AppError
 from app.ml_predictor import classify_crowd_pin, predict_wait_mins
-from app.modules.queue.schemas import BookAppointmentRequest
-from app.security import sign_qr_token
+from app.modules.queue.schemas import BookAppointmentRequest, GuestJoinQueueRequest
+from app.security import create_ticket_session_token, hash_password, sign_qr_token
+
+
+async def get_public_queue_info(
+    conn: AsyncConnection,
+    queue_id: UUID,
+) -> dict[str, Any]:
+    """Return public queue & venue info for Walk-In QR join links."""
+    async with conn.cursor() as cur:
+        await cur.execute(
+            """
+            SELECT
+                q.queue_id,
+                q.queue_number,
+                q.service_type,
+                q.service_type_code,
+                q.default_service_mins,
+                q.rolling_avg_service_mins,
+                q.is_gatekeeper_paused,
+                b.business_id,
+                b.name AS business_name,
+                b.category::text AS category,
+                b.address,
+                b.is_open,
+                b.operating_hours,
+                b.reputation_score,
+                b.total_ratings,
+                COALESCE(wt.cnt, 0)::int AS waiting_count,
+                COALESCE(ac.cnt, 0)::int AS active_counters,
+                COALESCE(sl.cnt, 0)::int AS completed_logs_count
+            FROM queues q
+            JOIN businesses b ON b.business_id = q.business_id
+            LEFT JOIN (
+                SELECT queue_id, COUNT(*) AS cnt
+                FROM queue_tickets
+                WHERE status = 'WAITING'
+                GROUP BY queue_id
+            ) wt ON wt.queue_id = q.queue_id
+            LEFT JOIN (
+                SELECT queue_id, COUNT(*) AS cnt
+                FROM counters
+                WHERE status = 'ACTIVE'
+                GROUP BY queue_id
+            ) ac ON ac.queue_id = q.queue_id
+            LEFT JOIN (
+                SELECT queue_id, COUNT(*) AS cnt
+                FROM service_logs_and_feedback
+                GROUP BY queue_id
+            ) sl ON sl.queue_id = q.queue_id
+            WHERE q.queue_id = %s;
+            """,
+            (queue_id,),
+        )
+        row = await cur.fetchone()
+
+    if row is None:
+        raise AppError("NOT_FOUND", "Queue not found.", 404)
+
+    waiting = int(row["waiting_count"])
+    active_cnt = int(row["active_counters"])
+    est_wait, ml_mode = predict_wait_mins(
+        queue_id=row["queue_id"],
+        people_ahead=waiting,
+        active_counters=active_cnt,
+        service_type_code=int(row["service_type_code"]),
+        default_service_mins=float(row["default_service_mins"]),
+        rolling_avg_service_mins=float(row["rolling_avg_service_mins"]),
+        completed_logs_count=int(row["completed_logs_count"]),
+    )
+    return {
+        "queue": {
+            "queue_id": str(row["queue_id"]),
+            "queue_number": int(row["queue_number"]),
+            "service_type": row["service_type"],
+            "is_gatekeeper_paused": bool(row["is_gatekeeper_paused"]),
+            "waiting_count": waiting,
+            "active_counters": active_cnt,
+            "est_wait_mins": est_wait,
+            "crowd_pin": classify_crowd_pin(waiting, est_wait),
+            "ml_mode": ml_mode,
+            "join_path": f"/?join_queue={row['queue_id']}",
+            "business_id": str(row["business_id"]),
+            "business_name": row["business_name"],
+            "category": row["category"],
+            "address": row["address"],
+            "is_open": bool(row["is_open"]),
+            "operating_hours": row["operating_hours"],
+            "reputation_score": float(row["reputation_score"]),
+            "total_ratings": int(row["total_ratings"]),
+        }
+    }
 
 
 async def recalculate_queue_positions(
@@ -262,6 +353,75 @@ async def join_queue(
     }, snapshot
 
 
+async def guest_join_queue(
+    conn: AsyncConnection,
+    queue_id: UUID,
+    req: GuestJoinQueueRequest,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Frictionless walk-in QR join returning a signed token scoped ONLY to the issued ticket."""
+    clean_name = (req.name or "").strip()
+    clean_phone = (req.phone or "").strip()
+    if not clean_name and not clean_phone:
+        raise AppError(
+            "VALIDATION_ERROR",
+            "Please provide at least your name or phone number to join the queue.",
+            422,
+        )
+
+    guest_tag = secrets.token_hex(6)
+    display_name = clean_name or f"Walk-In {clean_phone[-4:]}"
+    internal_email = f"walkin-{guest_tag}@guest.nexq.internal"
+    phone_value = f"WALKIN-{clean_phone}-{guest_tag}" if clean_phone else f"WALKIN-{guest_tag}"
+    pw_hash = hash_password(secrets.token_urlsafe(24))
+
+    async with conn.cursor() as cur:
+        await cur.execute(
+            """
+            SELECT is_gatekeeper_paused FROM queues WHERE queue_id = %s;
+            """,
+            (queue_id,),
+        )
+        q_row = await cur.fetchone()
+        if q_row is None:
+            raise AppError("NOT_FOUND", "Queue not found.", 404)
+        if q_row["is_gatekeeper_paused"]:
+            raise AppError(
+                "QUEUE_GATEKEEPER_PAUSED",
+                "This queue is temporarily paused by the Queue Gatekeeper. Please try again shortly.",
+                409,
+            )
+
+        await cur.execute(
+            """
+            INSERT INTO users (name, phone, email, password_hash, role, is_guest, language)
+            VALUES (%s, %s, LOWER(%s), %s, 'CUSTOMER'::user_role, TRUE, %s::ui_language)
+            RETURNING user_id;
+            """,
+            (display_name, phone_value[:30], internal_email, pw_hash, req.language),
+        )
+        user_id = (await cur.fetchone())["user_id"]
+
+        await cur.execute(
+            """
+            INSERT INTO customer_profiles (user_id, on_time_streak, loyalty_points, badges, preferences)
+            VALUES (%s, 0, 0, '[]'::jsonb, '{"audio_chime": true}'::jsonb)
+            RETURNING customer_id;
+            """,
+            (user_id,),
+        )
+        customer_id = (await cur.fetchone())["customer_id"]
+
+    await conn.commit()
+
+    result, snapshot = await join_queue(conn, customer_id, queue_id, req.is_priority_pass)
+    ticket_id = result["ticket"]["ticket_id"]
+    ticket_token = create_ticket_session_token(ticket_id, customer_id, queue_id)
+    result["ticket_token"] = ticket_token
+    result["token_type"] = "bearer"
+    result["scope"] = "ticket"
+    return result, snapshot
+
+
 async def list_my_tickets(conn: AsyncConnection, customer_id: UUID) -> list[dict[str, Any]]:
     async with conn.cursor() as cur:
         await cur.execute(
@@ -338,11 +498,16 @@ async def get_ticket_detail(
 
     if row is None:
         raise AppError("NOT_FOUND", "Ticket not found.", 404)
-    if user["role"] == "CUSTOMER" and row["customer_id"] != user["customer_id"]:
+    if user["role"] == "GUEST_TICKET":
+        if row["ticket_id"] != user.get("ticket_id") or row["customer_id"] != user.get("customer_id"):
+            raise AppError("FORBIDDEN", "This walk-in token is only valid for its own ticket.", 403)
+    elif user["role"] == "CUSTOMER" and row["customer_id"] != user["customer_id"]:
         raise AppError("FORBIDDEN", "You do not own this ticket.", 403)
 
+    item = _serialize_ticket(row)
+    item["counter_label"] = row["counter_label"]
     return {
-        "ticket": _serialize_ticket(row),
+        "ticket": item,
         "qr_pass": (
             {
                 "pass_id": str(row["pass_id"]),

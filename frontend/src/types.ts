@@ -19,6 +19,7 @@ export interface UserProfile {
   phone: string;
   email: string;
   role: UserRole;
+  is_guest?: boolean;
   language: UiLanguage;
   customer_id?: string | null;
   on_time_streak?: number | null;
@@ -27,6 +28,27 @@ export interface UserProfile {
   staff_id?: string | null;
   staff_business_id?: string | null;
   staff_role?: string | null;
+}
+
+export interface PublicQueueInfo {
+  queue_id: string;
+  queue_number: number;
+  service_type: string;
+  is_gatekeeper_paused: boolean;
+  waiting_count: number;
+  active_counters: number;
+  est_wait_mins: number;
+  crowd_pin: CrowdPin;
+  ml_mode: "MODEL" | "COLD_START";
+  join_path: string;
+  business_id: string;
+  business_name: string;
+  category: BusinessCategory;
+  address: string;
+  is_open: boolean;
+  operating_hours: string;
+  reputation_score: number;
+  total_ratings: number;
 }
 
 export interface AuthResponse {
@@ -296,4 +318,53 @@ export interface QueueEventEnvelope {
   queue_id: string;
   timestamp: string;
   data: Record<string, unknown>;
+}
+
+export interface GuestJoinResponse {
+  ticket: TicketInfo;
+  qr_pass: QRPass;
+  ticket_token: string;
+  token_type: string;
+  scope: "ticket";
+}
+
+export interface StoreTvBoard {
+  business: {
+    business_id: string;
+    name: string;
+    category: BusinessCategory;
+    address: string;
+    is_open: boolean;
+    operating_hours: string;
+  };
+  now_serving: Array<{
+    ticket_id: string;
+    queue_id: string;
+    queue_number: number;
+    service_type: string;
+    counter_id: number | null;
+    counter_label: string;
+    is_priority_pass: boolean;
+    called_at: string | null;
+  }>;
+  next_in_line: Array<{
+    ticket_id: string;
+    queue_id: string;
+    queue_number: number;
+    service_type: string;
+    position_in_line: number;
+    est_wait_mins: number;
+    is_priority_pass: boolean;
+  }>;
+  queues: Array<{
+    queue_id: string;
+    queue_number: number;
+    service_type: string;
+    waiting_count: number;
+    active_counters: number;
+    est_wait_mins: number;
+    crowd_pin: CrowdPin;
+    is_gatekeeper_paused: boolean;
+  }>;
+  updated_at: string;
 }

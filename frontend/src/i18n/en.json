@@ -26,7 +26,23 @@
     "demoAccounts": "Instant Demo Accounts",
     "demoCustomer": "Customer (Aarav)",
     "demoStaff": "Staff (Apollo Clinic)",
-    "demoOwner": "Owner (Dr. Vikram)"
+    "demoOwner": "Owner (Dr. Vikram)",
+    "continueGuest": "Continue as Guest for Now",
+    "guestBanner": "Temporary Guest Mode — your active ticket & points work, or save them permanently:",
+    "saveGuestAccount": "Create Account / Save Progress"
+  },
+  "qrJoin": {
+    "title": "Scan-to-Join Queue",
+    "subtitle": "Choose how you want to join this line:",
+    "useGuestJoin": "Use Guest Account & Join Queue",
+    "browseAsGuest": "Enter NexQ as Guest (Browse First)",
+    "createAndJoin": "Create New Account & Join",
+    "loginAndJoin": "Log In & Join",
+    "joinNow": "Join Queue Now",
+    "posterTitle": "Walk-In Queue Join QR Poster",
+    "downloadPoster": "Download QR Poster (PNG)",
+    "copyLink": "Copy Join Link",
+    "openLink": "Open Link"
   },
   "discover": {
     "searchHeading": "Nearby Service Venues",

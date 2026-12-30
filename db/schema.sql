@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS users (
     email VARCHAR(255) UNIQUE NOT NULL,
     password_hash TEXT NOT NULL,
     role user_role NOT NULL DEFAULT 'CUSTOMER',
+    is_guest BOOLEAN NOT NULL DEFAULT FALSE,
     language ui_language NOT NULL DEFAULT 'EN',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

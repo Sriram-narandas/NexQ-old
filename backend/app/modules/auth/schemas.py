@@ -26,3 +26,15 @@ class LoginRequest(BaseModel):
 
 class LanguageUpdateRequest(BaseModel):
     language: Literal["EN", "HI", "TE"]
+
+
+class GuestSessionRequest(BaseModel):
+    name: str = Field(default="Walk-In Guest", min_length=1, max_length=150)
+    language: Literal["EN", "HI", "TE"] = "EN"
+
+
+class UpgradeGuestRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=150)
+    email: EmailStr
+    phone: str = Field(..., min_length=6, max_length=30)
+    password: str = Field(..., min_length=8, max_length=128)

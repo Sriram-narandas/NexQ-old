@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { LogIn, ShieldCheck, UserPlus, Users } from "lucide-react";
+import { LogIn, ShieldCheck, UserCheck, UserPlus, Users } from "lucide-react";
 import { api, ApiError } from "../api/client";
 import type { AuthResponse, UiLanguage } from "../types";
+import { Button, Card, ErrorState } from "./ui";
 
 interface AuthPanelProps {
   onSuccess: (auth: AuthResponse) => void;
@@ -39,7 +40,11 @@ export function AuthPanel({ onSuccess }: AuthPanelProps) {
         onSuccess(res);
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Authentication failed.");
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Authentication failed. Check your credentials and try again."
+      );
     } finally {
       setLoading(false);
     }
@@ -52,50 +57,85 @@ export function AuthPanel({ onSuccess }: AuthPanelProps) {
       const res = await api.login(demoEmail, "Password123!");
       onSuccess(res);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Demo login failed.");
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Demo sign-in failed. Verify the backend server is running."
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleGuestStart = async () => {
+    setError(null);
+    setLoading(true);
+    try {
+      const lang = (i18n.language as UiLanguage) || "EN";
+      const res = await api.createGuest({ name: "Walk-In Guest", language: lang });
+      onSuccess(res);
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Couldn't start a guest session. Please try again."
+      );
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div style={{ maxWidth: 520, margin: "24px auto" }}>
-      <div className="card" style={{ padding: 26 }}>
-        <div style={{ marginBottom: 18 }}>
-          <h2 style={{ margin: "0 0 6px 0", fontSize: 22 }}>{t("auth.welcome")}</h2>
+    <div style={{ maxWidth: 480, margin: "16px auto", width: "100%" }}>
+      <Card elevated padding="lg">
+        <div style={{ marginBottom: 20 }}>
+          <div className="brand-badge" style={{ marginBottom: 14 }}>
+            NQ
+          </div>
+          <h1 style={{ margin: "0 0 6px", fontSize: 24, fontWeight: 800 }}>
+            {t("auth.welcome")}
+          </h1>
           <p style={{ margin: 0, color: "var(--text-muted)", fontSize: 14 }}>
             {t("auth.subtitle")}
           </p>
         </div>
 
-        <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
-          <button
-            type="button"
-            className={`btn btn-sm ${mode === "login" ? "btn-primary" : "btn-secondary"}`}
-            onClick={() => setMode("login")}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 18 }}>
+          <Button
+            variant={mode === "login" ? "primary" : "secondary"}
+            onClick={() => {
+              setMode("login");
+              setError(null);
+            }}
           >
-            <LogIn size={14} /> {t("auth.loginTab")}
-          </button>
-          <button
-            type="button"
-            className={`btn btn-sm ${mode === "register" ? "btn-primary" : "btn-secondary"}`}
-            onClick={() => setMode("register")}
+            <LogIn size={16} /> {t("auth.loginTab")}
+          </Button>
+          <Button
+            variant={mode === "register" ? "primary" : "secondary"}
+            onClick={() => {
+              setMode("register");
+              setError(null);
+            }}
           >
-            <UserPlus size={14} /> {t("auth.registerTab")}
-          </button>
+            <UserPlus size={16} /> Sign Up
+          </Button>
         </div>
 
         {error && (
-          <div className="alert alert-error" style={{ marginBottom: 14 }}>
-            <span>{error}</span>
+          <div style={{ marginBottom: 14 }}>
+            <ErrorState
+              title="Couldn't sign in"
+              message={error}
+              onRetry={() => setError(null)}
+            />
           </div>
         )}
 
-        <form onSubmit={handleSubmit} style={{ display: "grid", gap: 12 }}>
+        <form onSubmit={handleSubmit} style={{ display: "grid", gap: 14 }}>
           {mode === "register" && (
             <>
               <div>
-                <label style={{ fontSize: 12, fontWeight: 600 }}>{t("auth.name")}</label>
+                <label className="field-label">{t("auth.name")}</label>
                 <input
                   className="input"
                   required
@@ -105,7 +145,7 @@ export function AuthPanel({ onSuccess }: AuthPanelProps) {
                 />
               </div>
               <div>
-                <label style={{ fontSize: 12, fontWeight: 600 }}>{t("auth.phone")}</label>
+                <label className="field-label">{t("auth.phone")}</label>
                 <input
                   className="input"
                   required
@@ -118,7 +158,7 @@ export function AuthPanel({ onSuccess }: AuthPanelProps) {
           )}
 
           <div>
-            <label style={{ fontSize: 12, fontWeight: 600 }}>{t("auth.email")}</label>
+            <label className="field-label">{t("auth.email")}</label>
             <input
               className="input"
               type="email"
@@ -130,7 +170,7 @@ export function AuthPanel({ onSuccess }: AuthPanelProps) {
           </div>
 
           <div>
-            <label style={{ fontSize: 12, fontWeight: 600 }}>{t("auth.password")}</label>
+            <label className="field-label">{t("auth.password")}</label>
             <input
               className="input"
               type="password"
@@ -142,15 +182,29 @@ export function AuthPanel({ onSuccess }: AuthPanelProps) {
             />
           </div>
 
-          <button type="submit" className="btn btn-primary" disabled={loading}>
-            {mode === "login" ? t("auth.submitLogin") : t("auth.submitRegister")}
-          </button>
+          <Button type="submit" variant="primary" size="lg" fullWidth disabled={loading}>
+            {loading
+              ? "Please wait…"
+              : mode === "login"
+                ? t("auth.submitLogin")
+                : t("auth.submitRegister")}
+          </Button>
+
+          <Button
+            type="button"
+            variant="secondary"
+            fullWidth
+            disabled={loading}
+            onClick={() => void handleGuestStart()}
+          >
+            <UserCheck size={16} /> {t("auth.continueGuest")}
+          </Button>
         </form>
 
         <div
           style={{
-            marginTop: 20,
-            paddingTop: 16,
+            marginTop: 22,
+            paddingTop: 18,
             borderTop: "1px solid var(--border)",
           }}
         >
@@ -159,7 +213,7 @@ export function AuthPanel({ onSuccess }: AuthPanelProps) {
               fontSize: 12,
               fontWeight: 700,
               color: "var(--text-muted)",
-              marginBottom: 8,
+              marginBottom: 10,
               display: "flex",
               alignItems: "center",
               gap: 6,
@@ -167,34 +221,34 @@ export function AuthPanel({ onSuccess }: AuthPanelProps) {
           >
             <ShieldCheck size={14} /> {t("auth.demoAccounts")} (Password123!)
           </div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
+          <div style={{ display: "grid", gap: 8 }}>
+            <Button
+              variant="secondary"
+              fullWidth
               disabled={loading}
               onClick={() => void quickLogin("customer@nexq.app")}
             >
-              <Users size={13} /> {t("auth.demoCustomer")}
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={loading}
-              onClick={() => void quickLogin("staff@nexq.app")}
-            >
-              {t("auth.demoStaff")}
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              disabled={loading}
-              onClick={() => void quickLogin("owner@nexq.app")}
-            >
-              {t("auth.demoOwner")}
-            </button>
+              <Users size={15} /> {t("auth.demoCustomer")}
+            </Button>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              <Button
+                variant="secondary"
+                disabled={loading}
+                onClick={() => void quickLogin("staff@nexq.app")}
+              >
+                Staff Demo
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={loading}
+                onClick={() => void quickLogin("owner@nexq.app")}
+              >
+                Owner Demo
+              </Button>
+            </div>
           </div>
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

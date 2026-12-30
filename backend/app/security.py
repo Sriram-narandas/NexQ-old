@@ -44,6 +44,27 @@ def create_access_token(user_id: UUID | str, role: str, email: str) -> str:
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 
 
+def create_ticket_session_token(
+    ticket_id: str,
+    customer_id: UUID | str,
+    queue_id: UUID | str,
+    expires_minutes: int = 240,
+) -> str:
+    """Create a signed JWT scoped STRICTLY to a single walk-in ticket."""
+    settings = get_settings()
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": str(customer_id),
+        "role": "GUEST_TICKET",
+        "scope": "ticket",
+        "ticket_id": ticket_id,
+        "queue_id": str(queue_id),
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(minutes=expires_minutes)).timestamp()),
+    }
+    return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
 def decode_access_token(token: str) -> dict[str, Any]:
     settings = get_settings()
     try:
@@ -59,7 +80,7 @@ async def _load_user_context(conn: AsyncConnection, user_id: str) -> dict[str, A
         await cur.execute(
             """
             SELECT u.user_id, u.name, u.phone, u.email, u.role::text AS role,
-                   u.language::text AS language, u.created_at,
+                   u.is_guest, u.language::text AS language, u.created_at,
                    cp.customer_id, cp.on_time_streak, cp.loyalty_points, cp.badges,
                    s.staff_id, s.business_id AS staff_business_id, s.role::text AS staff_role
             FROM users u
@@ -80,6 +101,41 @@ async def get_current_user(
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise AppError("UNAUTHORIZED", "Missing or malformed Authorization bearer token.", 401)
     claims = decode_access_token(credentials.credentials)
+    if claims.get("scope") == "ticket" or claims.get("role") == "GUEST_TICKET":
+        raise AppError(
+            "FORBIDDEN",
+            "Single-ticket walk-in tokens cannot access full account endpoints.",
+            403,
+        )
+    user_id = claims.get("sub")
+    if not user_id:
+        raise AppError("UNAUTHORIZED", "Token missing subject claim.", 401)
+    user = await _load_user_context(conn, user_id)
+    if user is None:
+        raise AppError("UNAUTHORIZED", "Authenticated user record not found.", 401)
+    return user
+
+
+async def get_ticket_principal(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    conn: AsyncConnection = Depends(get_db),
+) -> dict[str, Any]:
+    """Accept either a full authenticated user JWT OR a single-ticket scoped walk-in JWT."""
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise AppError("UNAUTHORIZED", "Missing or malformed Authorization bearer token.", 401)
+    claims = decode_access_token(credentials.credentials)
+    if claims.get("scope") == "ticket" or claims.get("role") == "GUEST_TICKET":
+        ticket_id = claims.get("ticket_id")
+        customer_id = claims.get("sub")
+        if not ticket_id or not customer_id:
+            raise AppError("UNAUTHORIZED", "Invalid single-ticket session token.", 401)
+        return {
+            "role": "GUEST_TICKET",
+            "scope": "ticket",
+            "ticket_id": str(ticket_id),
+            "customer_id": UUID(str(customer_id)),
+            "queue_id": claims.get("queue_id"),
+        }
     user_id = claims.get("sub")
     if not user_id:
         raise AppError("UNAUTHORIZED", "Token missing subject claim.", 401)

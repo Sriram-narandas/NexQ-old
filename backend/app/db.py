@@ -73,13 +73,28 @@ async def _check_connection(conn: AsyncConnection) -> None:
         raise
 
 
+async def ensure_schema_updates(pool: AsyncConnectionPool) -> None:
+    """Apply backward-compatible schema additions cleanly on startup."""
+    async with pool.connection() as conn:
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_guest BOOLEAN NOT NULL DEFAULT FALSE;"
+            )
+        await conn.commit()
+
+
 async def init_pool() -> AsyncConnectionPool:
     global _pool, _db_target, _last_db_error
     if _pool is None:
         settings = get_settings()
         conninfo, kwargs, target = _normalize_conninfo(settings.DATABASE_URL)
         _db_target = target
-        logger.info("Initializing DB pool for %s (min=%s max=%s)", target, settings.DB_POOL_MIN_SIZE, settings.DB_POOL_MAX_SIZE)
+        logger.info(
+            "Initializing DB pool for %s (min=%s max=%s)",
+            target,
+            settings.DB_POOL_MIN_SIZE,
+            settings.DB_POOL_MAX_SIZE,
+        )
         _pool = AsyncConnectionPool(
             conninfo=conninfo,
             min_size=settings.DB_POOL_MIN_SIZE,
@@ -91,6 +106,7 @@ async def init_pool() -> AsyncConnectionPool:
         )
         try:
             await _pool.open(wait=True, timeout=10.0)
+            await ensure_schema_updates(_pool)
             _last_db_error = None
             logger.info("DB pool connected successfully to %s", target)
         except Exception as exc:

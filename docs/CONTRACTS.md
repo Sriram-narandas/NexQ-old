@@ -19,6 +19,10 @@ All REST endpoints are prefixed with `/api/v1`. All timestamps use ISO-8601 UTC 
 - **Role Guards (`require_role(...)`):**
   - Missing/invalid/expired bearer token -> `401 Unauthorized`
   - Valid token with insufficient role -> `403 Forbidden`
+- **Single-Ticket Walk-In Session Token (`scope: "ticket"`):**
+  - Issued by `POST /api/v1/queues/{queue_id}/guest-join` for frictionless `/join/:storeId` walk-in onboarding.
+  - Claims: `{sub: "<customer_id>", role: "GUEST_TICKET", scope: "ticket", ticket_id: "NQ-...", queue_id: "<UUID>", iat, exp}`.
+  - Strictly scoped to `GET /api/v1/tickets/{own_ticket_id}` and `POST /api/v1/tickets/{own_ticket_id}/leave`. Rejected with `403 Forbidden` on any other ticket and all account/rewards/staff/owner endpoints.
 
 ---
 
@@ -101,6 +105,8 @@ Evaluated on `(people_ahead, est_wait_mins)`:
 ### Auth
 - `POST /api/v1/auth/register` -> `{name, email, phone, password, role?, language?}` -> `{access_token, token_type, user}`
 - `POST /api/v1/auth/login` -> `{email, password}` -> `{access_token, token_type, user}`
+- `POST /api/v1/auth/guest` -> `{name?, language?}` -> `201 {access_token, token_type, user (is_guest: true)}`
+- `POST /api/v1/auth/upgrade-guest` (Authenticated Guest) -> `{name, email, phone, password}` -> `{access_token, token_type, user (is_guest: false)}`
 - `GET /api/v1/auth/me` -> `{user}`
 - `PATCH /api/v1/auth/language` -> `{language: "EN"|"HI"|"TE"}` -> `{user}`
 
@@ -109,12 +115,15 @@ Evaluated on `(people_ahead, est_wait_mins)`:
 - `POST /api/v1/sectors` (`OWNER`) -> `{name, default_service_mins}` -> `201 {sector}`
 - `GET /api/v1/discover?lat=&lng=&radius_km=15&category=&open_only=false` -> `{center: {lat, lng, radius_km}, count, businesses: [...]}`
 - `GET /api/v1/businesses/{business_id}` -> `{business, queues, counters, recent_reviews}`
+- `GET /api/v1/businesses/{business_id}/board` (Public, zero-PII) -> `{business, now_serving, next_in_line, queues, updated_at}`
 
 ### Virtual Queue & Appointments
+- `GET /api/v1/queues/{queue_id}/public` -> `{queue: {queue_id, queue_number, service_type, business_name, waiting_count, active_counters, est_wait_mins, crowd_pin, is_gatekeeper_paused, join_path}}`
+- `POST /api/v1/queues/{queue_id}/guest-join` (Public, rate-limited 10 req/60s/IP) -> `{name?, phone?, is_priority_pass?: bool, language?: "EN"|"HI"|"TE"}` -> `201 {ticket, qr_pass, ticket_token, token_type: "bearer", scope: "ticket"}`
 - `POST /api/v1/queues/{queue_id}/join` (`CUSTOMER`) -> `{is_priority_pass?: bool}` -> `201 {ticket, qr_pass}`
 - `GET /api/v1/tickets/my` (`CUSTOMER`) -> `{tickets: [...]}`
-- `GET /api/v1/tickets/{ticket_id}` (Authenticated) -> `{ticket, qr_pass}`
-- `POST /api/v1/tickets/{ticket_id}/leave` (`CUSTOMER`) -> `{ticket}`
+- `GET /api/v1/tickets/{ticket_id}` (Authenticated or matching `GUEST_TICKET` token) -> `{ticket, qr_pass}`
+- `POST /api/v1/tickets/{ticket_id}/leave` (`CUSTOMER` owner or matching `GUEST_TICKET` token) -> `{ticket}`
 - `GET /api/v1/queues/{queue_id}/slots?slot_date=YYYY-MM-DD` -> `{queue_id, slot_date, slots: {MORNING: {...}, AFTERNOON: {...}}}`
 - `POST /api/v1/appointments` (`CUSTOMER`) -> `{queue_id, slot_date, slot_period, is_priority_pass?: bool}` -> `201 {appointment, qr_pass}`
 - `GET /api/v1/appointments/my` (`CUSTOMER`) -> `{appointments: [...]}`

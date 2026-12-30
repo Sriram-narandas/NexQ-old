@@ -356,3 +356,107 @@ async def get_business_detail(conn: AsyncConnection, business_id: UUID) -> dict[
             for r in reviews
         ],
     }
+
+
+async def get_business_tv_board(
+    conn: AsyncConnection,
+    business_id: UUID,
+) -> dict[str, Any]:
+    """Read-only, zero-PII lobby TV display snapshot for /tv/:storeId."""
+    async with conn.cursor() as cur:
+        await cur.execute(
+            """
+            SELECT business_id, name, category::text AS category,
+                   address, is_open, operating_hours
+            FROM businesses
+            WHERE business_id = %s;
+            """,
+            (business_id,),
+        )
+        biz = await cur.fetchone()
+        if biz is None:
+            raise AppError("NOT_FOUND", "Business not found.", 404)
+
+        await cur.execute(
+            """
+            SELECT qt.ticket_id, qt.queue_id, q.queue_number, q.service_type,
+                   qt.counter_id, c.label AS counter_label,
+                   qt.is_priority_pass, qt.called_at
+            FROM queue_tickets qt
+            JOIN queues q ON q.queue_id = qt.queue_id
+            LEFT JOIN counters c ON c.counter_id = qt.counter_id
+            WHERE q.business_id = %s AND qt.status = 'CALLED'
+            ORDER BY qt.called_at DESC NULLS LAST;
+            """,
+            (business_id,),
+        )
+        called_rows = await cur.fetchall()
+
+        await cur.execute(
+            """
+            SELECT qt.ticket_id, qt.queue_id, q.queue_number, q.service_type,
+                   qt.position_in_line, qt.est_wait_mins, qt.is_priority_pass
+            FROM queue_tickets qt
+            JOIN queues q ON q.queue_id = qt.queue_id
+            WHERE q.business_id = %s AND qt.status = 'WAITING'
+            ORDER BY qt.is_priority_pass DESC, qt.joined_at ASC, qt.seq_number ASC
+            LIMIT 6;
+            """,
+            (business_id,),
+        )
+        waiting_rows = await cur.fetchall()
+
+    queues_map = await _enrich_queues_for_businesses(conn, [biz["business_id"]])
+    queues = queues_map.get(biz["business_id"], [])
+
+    from datetime import datetime, timezone
+
+    return {
+        "business": {
+            "business_id": str(biz["business_id"]),
+            "name": biz["name"],
+            "category": biz["category"],
+            "address": biz["address"],
+            "is_open": bool(biz["is_open"]),
+            "operating_hours": biz["operating_hours"],
+        },
+        "now_serving": [
+            {
+                "ticket_id": r["ticket_id"],
+                "queue_id": str(r["queue_id"]),
+                "queue_number": int(r["queue_number"]),
+                "service_type": r["service_type"],
+                "counter_id": r["counter_id"],
+                "counter_label": r["counter_label"] or f"Counter {r['counter_id'] or 1}",
+                "is_priority_pass": bool(r["is_priority_pass"]),
+                "called_at": r["called_at"].isoformat() if r["called_at"] else None,
+            }
+            for r in called_rows
+        ],
+        "next_in_line": [
+            {
+                "ticket_id": r["ticket_id"],
+                "queue_id": str(r["queue_id"]),
+                "queue_number": int(r["queue_number"]),
+                "service_type": r["service_type"],
+                "position_in_line": int(r["position_in_line"]),
+                "est_wait_mins": float(r["est_wait_mins"]),
+                "is_priority_pass": bool(r["is_priority_pass"]),
+            }
+            for r in waiting_rows
+        ],
+        "queues": [
+            {
+                "queue_id": q["queue_id"],
+                "queue_number": q["queue_number"],
+                "service_type": q["service_type"],
+                "waiting_count": q["waiting_count"],
+                "active_counters": q["active_counters"],
+                "est_wait_mins": q["est_wait_mins"],
+                "crowd_pin": q["crowd_pin"],
+                "is_gatekeeper_paused": q["is_gatekeeper_paused"],
+            }
+            for q in queues
+        ],
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }

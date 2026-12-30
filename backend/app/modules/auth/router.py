@@ -9,7 +9,13 @@ from psycopg import AsyncConnection
 
 from app.db import get_db
 from app.modules.auth import service
-from app.modules.auth.schemas import LanguageUpdateRequest, LoginRequest, RegisterRequest
+from app.modules.auth.schemas import (
+    GuestSessionRequest,
+    LanguageUpdateRequest,
+    LoginRequest,
+    RegisterRequest,
+    UpgradeGuestRequest,
+)
 from app.security import get_current_user
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Auth"])
@@ -29,6 +35,23 @@ async def login(
     conn: AsyncConnection = Depends(get_db),
 ) -> dict[str, Any]:
     return await service.login_user(conn, req.email, req.password)
+
+
+@router.post("/guest", status_code=201)
+async def create_guest(
+    req: GuestSessionRequest = GuestSessionRequest(),
+    conn: AsyncConnection = Depends(get_db),
+) -> dict[str, Any]:
+    return await service.create_guest_session(conn, req)
+
+
+@router.post("/upgrade-guest")
+async def upgrade_guest(
+    req: UpgradeGuestRequest,
+    user: dict[str, Any] = Depends(get_current_user),
+    conn: AsyncConnection = Depends(get_db),
+) -> dict[str, Any]:
+    return await service.upgrade_guest_account(conn, user, req)
 
 
 @router.get("/me")

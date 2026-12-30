@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import secrets
 from typing import Any
 from uuid import UUID
 
 from psycopg import AsyncConnection
 
 from app.errors import AppError
-from app.modules.auth.schemas import RegisterRequest
+from app.modules.auth.schemas import GuestSessionRequest, RegisterRequest, UpgradeGuestRequest
 from app.security import (
     _load_user_context,
     create_access_token,
@@ -86,7 +87,7 @@ async def login_user(conn: AsyncConnection, email: str, password: str) -> dict[s
     async with conn.cursor() as cur:
         await cur.execute(
             """
-            SELECT user_id, email, password_hash, role::text AS role
+            SELECT user_id, email, password_hash, role::text AS role, is_guest
             FROM users
             WHERE LOWER(email) = LOWER(%s);
             """,
@@ -94,11 +95,106 @@ async def login_user(conn: AsyncConnection, email: str, password: str) -> dict[s
         )
         row = await cur.fetchone()
 
-    if row is None or not verify_password(password, row["password_hash"]):
+    if row is None or row["is_guest"] or not verify_password(password, row["password_hash"]):
         raise AppError("INVALID_CREDENTIALS", "Invalid email or password.", 401)
 
     user_ctx = await _load_user_context(conn, str(row["user_id"]))
     token = create_access_token(row["user_id"], row["role"], row["email"])
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": user_ctx,
+    }
+
+
+async def create_guest_session(
+    conn: AsyncConnection,
+    req: GuestSessionRequest,
+) -> dict[str, Any]:
+    guest_tag = secrets.token_hex(6)
+    guest_email = f"guest-{guest_tag}@guest.nexq.internal"
+    guest_phone = f"GUEST-{guest_tag}"
+    guest_name = req.name.strip() or f"Guest {guest_tag[:4].upper()}"
+    pw_hash = hash_password(secrets.token_urlsafe(24))
+
+    async with conn.cursor() as cur:
+        await cur.execute(
+            """
+            INSERT INTO users (name, phone, email, password_hash, role, is_guest, language)
+            VALUES (%s, %s, %s, %s, 'CUSTOMER'::user_role, TRUE, %s::ui_language)
+            RETURNING user_id, role::text AS role, email;
+            """,
+            (guest_name, guest_phone, guest_email, pw_hash, req.language),
+        )
+        user_row = await cur.fetchone()
+        user_id = user_row["user_id"]
+
+        await cur.execute(
+            """
+            INSERT INTO customer_profiles (user_id, on_time_streak, loyalty_points, badges, preferences)
+            VALUES (%s, 0, 0, '[]'::jsonb, '{"audio_chime": true}'::jsonb);
+            """,
+            (user_id,),
+        )
+
+    await conn.commit()
+    user_ctx = await _load_user_context(conn, str(user_id))
+    token = create_access_token(user_id, user_row["role"], user_row["email"])
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": user_ctx,
+    }
+
+
+async def upgrade_guest_account(
+    conn: AsyncConnection,
+    user: dict[str, Any],
+    req: UpgradeGuestRequest,
+) -> dict[str, Any]:
+    if not user.get("is_guest"):
+        raise AppError(
+            "NOT_A_GUEST",
+            "Only temporary guest accounts can be upgraded.",
+            409,
+        )
+
+    user_id = user["user_id"]
+    async with conn.cursor() as cur:
+        await cur.execute(
+            """
+            SELECT user_id FROM users
+            WHERE (LOWER(email) = LOWER(%s) OR phone = %s)
+              AND user_id != %s;
+            """,
+            (req.email, req.phone, user_id),
+        )
+        if await cur.fetchone() is not None:
+            raise AppError(
+                "EMAIL_OR_PHONE_EXISTS",
+                "An account with that email or phone number already exists.",
+                409,
+            )
+
+        pw_hash = hash_password(req.password)
+        await cur.execute(
+            """
+            UPDATE users
+            SET name = %s,
+                phone = %s,
+                email = LOWER(%s),
+                password_hash = %s,
+                is_guest = FALSE
+            WHERE user_id = %s
+            RETURNING user_id, role::text AS role, email;
+            """,
+            (req.name.strip(), req.phone.strip(), req.email, pw_hash, user_id),
+        )
+        updated = await cur.fetchone()
+
+    await conn.commit()
+    user_ctx = await _load_user_context(conn, str(user_id))
+    token = create_access_token(updated["user_id"], updated["role"], updated["email"])
     return {
         "access_token": token,
         "token_type": "bearer",

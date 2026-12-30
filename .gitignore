@@ -16,7 +16,6 @@ htmlcov/
 frontend/node_modules/
 frontend/dist/
 frontend/.vite/
-frontend/tsconfig.tsbuildinfo
 
 # Local ML artifacts (serialized dynamically)
 models/*.joblib
@@ -24,3 +23,4 @@ models/*.joblib
 # OS & Logs
 .DS_Store
 *.log
+*.tsbuildinfo

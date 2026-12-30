@@ -85,3 +85,12 @@ cd backend
 cd frontend
 npm run build
 ```
+
+---
+
+## Documentation & Reports
+
+- **API & Schema Contracts:** [`docs/CONTRACTS.md`](docs/CONTRACTS.md)
+- **Benchmark Report:** [`benchmarks/BENCHMARK_REPORT.md`](benchmarks/BENCHMARK_REPORT.md) · [`NexQ_Benchmark_Report.pdf`](NexQ_Benchmark_Report.pdf)
+- **Architecture & UML Diagrams:** [`diagrams/`](diagrams/)
+- **Project Context:** [`CONTEXT.md`](CONTEXT.md)

@@ -13,6 +13,13 @@ class JoinQueueRequest(BaseModel):
     is_priority_pass: bool = False
 
 
+class GuestJoinQueueRequest(BaseModel):
+    name: str | None = Field(default=None, max_length=150)
+    phone: str | None = Field(default=None, max_length=30)
+    is_priority_pass: bool = False
+    language: Literal["EN", "HI", "TE"] = "EN"
+
+
 class BookAppointmentRequest(BaseModel):
     queue_id: UUID
     slot_date: date

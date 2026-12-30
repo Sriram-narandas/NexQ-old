@@ -1,23 +1,38 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Html5Qrcode } from "html5-qrcode";
+import { QRCodeSVG } from "qrcode.react";
 import {
   AlertTriangle,
+  BellRing,
   Camera,
   CheckCircle2,
+  Copy,
+  Megaphone,
   PauseCircle,
   PlayCircle,
   QrCode,
+  SkipForward,
   UserCheck,
-  UserX,
   Zap,
 } from "lucide-react";
 import { api, ApiError } from "../api/client";
 import type { CounterStatus, StaffWorkspace } from "../types";
+import { playCheckInTone, playTurnChime } from "../utils/audioChime";
+import { buildStoreJoinUrl, QueueQRPosterModal } from "./QueueQRPosterModal";
+import { Badge, Button, Card, EmptyState, ErrorState, Skeleton } from "./ui";
 
 interface StaffPortalProps {
   token: string;
   businessId?: string;
+}
+
+type QrOutcomeKind = "valid" | "replay" | "expired" | "wrong_store" | "invalid";
+
+interface QrFeedback {
+  kind: QrOutcomeKind;
+  headline: string;
+  detail: string;
 }
 
 export function StaffPortal({ token, businessId }: StaffPortalProps) {
@@ -25,26 +40,32 @@ export function StaffPortal({ token, businessId }: StaffPortalProps) {
   const [workspace, setWorkspace] = useState<StaffWorkspace | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [recallNotice, setRecallNotice] = useState<string | null>(null);
   const [manualToken, setManualToken] = useState("");
-  const [qrResult, setQrResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [qrResult, setQrResult] = useState<QrFeedback | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
+  const [posterQueue, setPosterQueue] = useState<StaffWorkspace["queues"][number] | null>(null);
+  const [copiedQueueId, setCopiedQueueId] = useState<string | null>(null);
   const scannerRef = useRef<Html5Qrcode | null>(null);
 
   const loadWorkspace = async () => {
     try {
       const ws = await api.staffWorkspace(token, businessId);
       setWorkspace(ws);
+      setError(null);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to load staff workspace.");
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Unable to load counter workspace. Check your connection and retry."
+      );
     }
   };
 
   useEffect(() => {
     void loadWorkspace();
     const timer = window.setInterval(() => void loadWorkspace(), 5000);
-    return () => {
-      window.clearInterval(timer);
-    };
+    return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, businessId]);
 
@@ -62,20 +83,53 @@ export function StaffPortal({ token, businessId }: StaffPortalProps) {
     setQrResult(null);
     try {
       const res = await api.verifyQR(token, qrToken.trim());
+      playCheckInTone("valid");
       setQrResult({
-        ok: true,
-        text: `VERIFIED: ${res.customer_name} (${res.ticket_id ?? res.appointment_id}) · +${res.points_awarded} pts · Streak: ${res.on_time_streak}`,
+        kind: "valid",
+        headline: "VALID CHECK-IN",
+        detail: `${res.customer_name} (${res.ticket_id ?? res.appointment_id}) · +${res.points_awarded} pts · Streak ${res.on_time_streak}`,
       });
       setManualToken("");
       await loadWorkspace();
     } catch (err) {
-      setQrResult({
-        ok: false,
-        text:
-          err instanceof ApiError
-            ? `REJECTED (${err.code}): ${err.message}`
-            : "QR verification failed.",
-      });
+      if (err instanceof ApiError) {
+        if (err.code === "QR_REPLAY_DETECTED") {
+          playCheckInTone("replay");
+          setQrResult({
+            kind: "replay",
+            headline: "ALREADY USED (REPLAY REJECTED)",
+            detail: err.message,
+          });
+        } else if (err.code === "QR_EXPIRED") {
+          playCheckInTone("expired");
+          setQrResult({
+            kind: "expired",
+            headline: "EXPIRED TOKEN",
+            detail: err.message,
+          });
+        } else if (err.status === 403 || err.code === "FORBIDDEN") {
+          playCheckInTone("wrong_store");
+          setQrResult({
+            kind: "wrong_store",
+            headline: "WRONG STORE",
+            detail: "This QR pass belongs to a different business and cannot be verified here.",
+          });
+        } else {
+          playCheckInTone("invalid");
+          setQrResult({
+            kind: "invalid",
+            headline: `INVALID QR (${err.code})`,
+            detail: err.message,
+          });
+        }
+      } else {
+        playCheckInTone("invalid");
+        setQrResult({
+          kind: "invalid",
+          headline: "VERIFICATION FAILED",
+          detail: "Couldn't reach the verification server. Please retry.",
+        });
+      }
     } finally {
       setBusy(false);
     }
@@ -102,13 +156,11 @@ export function StaffPortal({ token, businessId }: StaffPortalProps) {
           void html5Qr.stop().catch(() => {});
           setCameraActive(false);
         },
-        () => {
-          // ignore per-frame scan miss
-        }
+        () => {}
       );
       setCameraActive(true);
     } catch {
-      setError("Webcam access unavailable or permission denied. Use the manual QR token verifier below.");
+      setError("Camera access is unavailable. Use the manual QR check-in box below.");
       setCameraActive(false);
     }
   };
@@ -132,16 +184,29 @@ export function StaffPortal({ token, businessId }: StaffPortalProps) {
   ) => {
     setBusy(true);
     setError(null);
+    setRecallNotice(null);
     try {
-      if (action === "call-next") await api.callNext(token, counterId);
-      else if (action === "complete") await api.completeTicket(token, counterId);
-      else await api.markNoShow(token, counterId);
+      if (action === "call-next") {
+        await api.callNext(token, counterId);
+        playTurnChime("called");
+      } else if (action === "complete") {
+        await api.completeTicket(token, counterId);
+      } else {
+        await api.markNoShow(token, counterId);
+      }
       await loadWorkspace();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Counter operation failed.");
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleRecall = (counterLabel: string, ticketId: string, customerName: string | null) => {
+    playTurnChime("called");
+    setRecallNotice(
+      `Recalled ${ticketId}${customerName ? ` (${customerName})` : ""} to ${counterLabel}.`
+    );
   };
 
   const handleGatekeeper = async (queueId: string, isPaused: boolean) => {
@@ -157,132 +222,189 @@ export function StaffPortal({ token, businessId }: StaffPortalProps) {
     }
   };
 
-  if (!workspace) {
-    return <div className="card">Loading Staff Counter Portal...</div>;
+  if (!workspace && !error) {
+    return (
+      <div style={{ display: "grid", gap: 16 }}>
+        <Skeleton height={80} />
+        <div className="grid-equal-2">
+          <Skeleton height={280} />
+          <Skeleton height={280} />
+        </div>
+      </div>
+    );
   }
 
+  if (!workspace && error) {
+    return (
+      <ErrorState
+        title="Counter portal unavailable"
+        message={error}
+        onRetry={() => void loadWorkspace()}
+      />
+    );
+  }
+
+  if (!workspace) return null;
+
   return (
-    <div style={{ display: "grid", gap: 16 }}>
-      <div className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
-        <div>
-          <span className="badge badge-blue">{workspace.business.category}</span>
-          <h3 style={{ margin: "6px 0 0 0" }}>{workspace.business.name} — {t("staff.title")}</h3>
-        </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          {workspace.queues.map((q) => (
-            <button
-              key={q.queue_id}
-              type="button"
-              disabled={busy}
-              className={`btn btn-sm ${q.is_gatekeeper_paused ? "btn-success" : "btn-amber"}`}
-              onClick={() => void handleGatekeeper(q.queue_id, !q.is_gatekeeper_paused)}
-            >
-              {q.is_gatekeeper_paused ? <PlayCircle size={14} /> : <PauseCircle size={14} />}
-              #{q.queue_number} {q.service_type}:{" "}
-              {q.is_gatekeeper_paused ? t("staff.resumeLine") : t("staff.pauseLine")}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {error && <div className="alert alert-error">{error}</div>}
-
-      {/* Counters Grid */}
-      <div className="grid-3">
-        {workspace.counters.map((c) => (
-          <div key={c.counter_id} className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <strong>{c.label}</strong>
-              <span
-                className={`badge ${
-                  c.status === "ACTIVE"
-                    ? "badge-green"
-                    : c.status === "IDLE"
-                      ? "badge-amber"
-                      : "badge-red"
-                }`}
-              >
-                {c.status}
-              </span>
-            </div>
-
-            <div style={{ display: "flex", gap: 6 }}>
-              {(["ACTIVE", "IDLE", "CLOSED"] as const).map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  disabled={busy || c.status === st}
-                  className={`btn btn-sm ${c.status === st ? "btn-primary" : "btn-secondary"}`}
-                  onClick={() => void handleCounterStatus(c.counter_id, st)}
-                >
-                  {st}
-                </button>
-              ))}
-            </div>
-
-            <div style={{ padding: 12, borderRadius: 10, background: "var(--surface-alt)", minHeight: 74 }}>
-              {c.current_ticket_id ? (
-                <>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span className="mono" style={{ fontSize: 20, fontWeight: 800, color: "var(--primary-dark)" }}>
-                      {c.current_ticket_id}
-                    </span>
-                    {c.current_arrived_verified ? (
-                      <span className="badge badge-green">QR Verified</span>
-                    ) : (
-                      <span className="badge badge-amber">Awaiting QR</span>
-                    )}
-                  </div>
-                  <div style={{ fontSize: 13, fontWeight: 600, marginTop: 4 }}>
-                    {c.current_customer_name}
-                    {c.current_is_priority_pass && " · Priority"}
-                  </div>
-                </>
-              ) : (
-                <div style={{ fontSize: 13, color: "var(--text-muted)" }}>Counter idle — ready for Call Next.</div>
-              )}
-            </div>
-
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={busy || c.status === "CLOSED" || Boolean(c.current_ticket_id)}
-                onClick={() => void handleCounterAction(c.counter_id, "call-next")}
-              >
-                {t("staff.callNext")}
-              </button>
-              <button
-                type="button"
-                className="btn btn-success btn-sm"
-                disabled={busy || !c.current_ticket_id}
-                onClick={() => void handleCounterAction(c.counter_id, "complete")}
-              >
-                <UserCheck size={14} /> {t("staff.markCompleted")}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger btn-sm"
-                disabled={busy || !c.current_ticket_id}
-                onClick={() => void handleCounterAction(c.counter_id, "no-show")}
-              >
-                <UserX size={14} /> {t("staff.noShow")}
-              </button>
-            </div>
+    <div style={{ display: "grid", gap: 18 }}>
+      {/* Focused Queue Header + Pause / Resume Queue */}
+      <Card elevated>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+          <div>
+            <Badge variant="blue">{workspace.business.category}</Badge>
+            <h2 style={{ margin: "6px 0 0", fontSize: 22 }}>{workspace.business.name}</h2>
           </div>
-        ))}
+
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {workspace.queues.map((q) => (
+              <Button
+                key={q.queue_id}
+                size="lg"
+                variant={q.is_gatekeeper_paused ? "success" : "amber"}
+                disabled={busy}
+                onClick={() => void handleGatekeeper(q.queue_id, !q.is_gatekeeper_paused)}
+              >
+                {q.is_gatekeeper_paused ? <PlayCircle size={18} /> : <PauseCircle size={18} />}
+                {q.is_gatekeeper_paused ? "Resume Queue" : "Pause Queue"} (#{q.queue_number})
+              </Button>
+            ))}
+          </div>
+        </div>
+      </Card>
+
+      {error && (
+        <ErrorState
+          title="Counter action failed"
+          message={error}
+          onRetry={() => void loadWorkspace()}
+        />
+      )}
+
+      {recallNotice && (
+        <div className="alert alert-success">
+          <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <BellRing size={18} /> {recallNotice}
+          </span>
+          <Button variant="secondary" size="sm" onClick={() => setRecallNotice(null)}>
+            Dismiss
+          </Button>
+        </div>
+      )}
+
+      {/* High-Contrast Oversized Counter Controls */}
+      <div className="grid-equal-2">
+        {workspace.counters.map((c) => {
+          const hasTicket = Boolean(c.current_ticket_id);
+          return (
+            <Card key={c.counter_id} elevated style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <strong style={{ fontSize: 18 }}>{c.label}</strong>
+                <div style={{ display: "flex", gap: 6 }}>
+                  {(["ACTIVE", "IDLE", "CLOSED"] as const).map((st) => (
+                    <Button
+                      key={st}
+                      size="sm"
+                      variant={c.status === st ? "primary" : "secondary"}
+                      disabled={busy || c.status === st}
+                      onClick={() => void handleCounterStatus(c.counter_id, st)}
+                    >
+                      {st}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+
+              <div
+                style={{
+                  padding: 18,
+                  borderRadius: "var(--radius-md)",
+                  background: "var(--surface-alt)",
+                  border: "1px solid var(--border)",
+                  minHeight: 108,
+                  display: "flex",
+                  flexDirection: "column",
+                  justifyContent: "center",
+                }}
+              >
+                {c.current_ticket_id ? (
+                  <>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <span className="staff-hero-token mono">{c.current_ticket_id}</span>
+                      {c.current_arrived_verified ? (
+                        <Badge variant="green">QR Verified</Badge>
+                      ) : (
+                        <Badge variant="amber">Awaiting QR</Badge>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 15, fontWeight: 600, marginTop: 6 }}>
+                      {c.current_customer_name}
+                      {c.current_is_priority_pass && " · Priority Pass"}
+                    </div>
+                  </>
+                ) : (
+                  <div style={{ fontSize: 15, color: "var(--text-muted)", fontWeight: 600 }}>
+                    Ready for next customer
+                  </div>
+                )}
+              </div>
+
+              <div className="staff-actions-grid">
+                <Button
+                  size="xl"
+                  variant="primary"
+                  disabled={busy || c.status === "CLOSED" || hasTicket}
+                  onClick={() => void handleCounterAction(c.counter_id, "call-next")}
+                >
+                  <Megaphone size={20} /> {t("staff.callNext")}
+                </Button>
+                <Button
+                  size="xl"
+                  variant="secondary"
+                  disabled={busy || !hasTicket}
+                  onClick={() =>
+                    c.current_ticket_id &&
+                    handleRecall(c.label, c.current_ticket_id, c.current_customer_name)
+                  }
+                >
+                  <BellRing size={20} /> Recall
+                </Button>
+                <Button
+                  size="xl"
+                  variant="success"
+                  disabled={busy || !hasTicket}
+                  onClick={() => void handleCounterAction(c.counter_id, "complete")}
+                >
+                  <UserCheck size={20} /> Complete
+                </Button>
+                <Button
+                  size="xl"
+                  variant="danger"
+                  disabled={busy || !hasTicket}
+                  onClick={() => void handleCounterAction(c.counter_id, "no-show")}
+                >
+                  <SkipForward size={20} /> Skip / No-Show
+                </Button>
+              </div>
+            </Card>
+          );
+        })}
       </div>
 
+      {/* Live Waiting Feed + Compact Manual QR Check-In */}
       <div className="grid-2">
-        {/* Live Waiting Line */}
-        <div className="card">
-          <h4 style={{ margin: "0 0 12px 0" }}>
+        <Card>
+          <h4 style={{ margin: "0 0 12px", fontSize: 16 }}>
             {t("staff.waitingBoard")} ({workspace.waiting_tickets.length})
           </h4>
           {workspace.waiting_tickets.length === 0 ? (
-            <div style={{ fontSize: 13, color: "var(--text-muted)" }}>No waiting customers.</div>
+            <EmptyState
+              icon={<CheckCircle2 size={24} />}
+              title="Queue is clear"
+              description="No customers are currently waiting for a counter."
+            />
           ) : (
-            <div style={{ display: "grid", gap: 8, maxHeight: 320, overflowY: "auto" }}>
+            <div style={{ display: "grid", gap: 8, maxHeight: 340, overflowY: "auto" }}>
               {workspace.waiting_tickets.map((tk) => (
                 <div
                   key={tk.ticket_id}
@@ -290,81 +412,177 @@ export function StaffPortal({ token, businessId }: StaffPortalProps) {
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "center",
-                    padding: "9px 12px",
-                    borderRadius: 10,
+                    padding: "10px 12px",
+                    borderRadius: "var(--radius-sm)",
                     background: "var(--surface-alt)",
                     border: "1px solid var(--border)",
+                    gap: 8,
+                    flexWrap: "wrap",
                   }}
                 >
                   <div>
-                    <span className="mono" style={{ fontWeight: 700, marginRight: 8 }}>
+                    <span className="mono" style={{ fontWeight: 800, marginRight: 8 }}>
                       #{tk.position_in_line} {tk.ticket_id}
                     </span>
-                    <span style={{ fontSize: 13, fontWeight: 600 }}>{tk.customer_name}</span>
-                    <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{tk.service_type}</div>
+                    <span style={{ fontSize: 14, fontWeight: 600 }}>{tk.customer_name}</span>
+                    <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                      {tk.service_type}
+                    </div>
                   </div>
                   <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                     {tk.is_priority_pass && (
-                      <span className="badge badge-purple"><Zap size={11} /> Priority</span>
+                      <Badge variant="purple">
+                        <Zap size={11} /> Priority
+                      </Badge>
                     )}
-                    {tk.arrived_verified && <span className="badge badge-green">QR OK</span>}
-                    <span className="badge badge-slate">~{tk.est_wait_mins}m</span>
+                    {tk.arrived_verified && <Badge variant="green">QR OK</Badge>}
+                    <Badge variant="neutral">~{tk.est_wait_mins}m</Badge>
                   </div>
                 </div>
               ))}
             </div>
           )}
-        </div>
+        </Card>
 
-        {/* Cryptographic QR Scanner */}
-        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h4 style={{ margin: 0, display: "flex", alignItems: "center", gap: 6 }}>
-              <QrCode size={18} color="var(--primary)" /> {t("staff.qrScannerTitle")}
+        <Card style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <h4 style={{ margin: 0, display: "flex", alignItems: "center", gap: 8, fontSize: 16 }}>
+              <QrCode size={18} color="var(--primary)" /> QR Check-In
             </h4>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => void toggleCameraScanner()}>
-              <Camera size={14} /> {cameraActive ? t("staff.stopCamera") : t("staff.startCamera")}
-            </button>
+            <Button variant="secondary" size="sm" onClick={() => void toggleCameraScanner()}>
+              <Camera size={15} /> {cameraActive ? "Stop Camera" : "Scan"}
+            </Button>
           </div>
 
           <div
             id="nexq-qr-reader"
             style={{
               width: "100%",
-              minHeight: cameraActive ? 240 : 0,
-              borderRadius: 10,
+              minHeight: cameraActive ? 220 : 0,
+              borderRadius: "var(--radius-sm)",
               overflow: "hidden",
             }}
           />
 
-          <div style={{ display: "flex", gap: 8 }}>
-            <input
-              className="input mono"
-              style={{ fontSize: 12 }}
-              placeholder={t("staff.manualTokenPlaceholder")}
-              value={manualToken}
-              onChange={(e) => setManualToken(e.target.value)}
-            />
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={busy || !manualToken.trim()}
-              onClick={() => void verifyQrString(manualToken)}
-            >
-              {t("staff.verifyToken")}
-            </button>
-          </div>
+          <input
+            className="input mono"
+            style={{ fontSize: 12 }}
+            placeholder="Paste token (NEXQ.NQ-1-101…)"
+            value={manualToken}
+            onChange={(e) => setManualToken(e.target.value)}
+            aria-label="Manual QR token"
+          />
+
+          <Button
+            variant="primary"
+            size="lg"
+            fullWidth
+            disabled={busy || !manualToken.trim()}
+            onClick={() => void verifyQrString(manualToken)}
+          >
+            Verify Arrival
+          </Button>
 
           {qrResult && (
-            <div className={`alert ${qrResult.ok ? "alert-success" : "alert-error"}`}>
-              <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                {qrResult.ok ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
-                {qrResult.text}
+            <div
+              role="status"
+              aria-live="assertive"
+              className={`alert ${
+                qrResult.kind === "valid"
+                  ? "alert-success"
+                  : qrResult.kind === "expired"
+                    ? "alert-warn"
+                    : "alert-error"
+              }`}
+              style={{ padding: 14 }}
+            >
+              <span style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+                {qrResult.kind === "valid" ? (
+                  <CheckCircle2 size={22} style={{ flexShrink: 0 }} />
+                ) : (
+                  <AlertTriangle size={22} style={{ flexShrink: 0 }} />
+                )}
+                <span>
+                  <div style={{ fontWeight: 800, fontSize: 14 }}>{qrResult.headline}</div>
+                  <div style={{ fontSize: 12, fontWeight: 500, marginTop: 2 }}>{qrResult.detail}</div>
+                </span>
               </span>
             </div>
           )}
-        </div>
+        </Card>
       </div>
+
+      {/* Per-Queue Walk-In Join QR Posters */}
+      <Card style={{ display: "grid", gap: 12 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          <h4 style={{ margin: 0, display: "flex", alignItems: "center", gap: 8, fontSize: 16 }}>
+            <QrCode size={18} color="var(--primary)" /> {t("qrJoin.posterTitle")}s
+          </h4>
+          <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+            Walk-in customers scan with any phone camera to join via /join/{workspace.business.business_id.slice(0, 8)}…
+          </span>
+        </div>
+
+        <div className="grid-3">
+          {workspace.queues.map((q) => {
+            const joinUrl = buildStoreJoinUrl(workspace.business.business_id, q.queue_id);
+            return (
+              <div
+                key={q.queue_id}
+                style={{
+                  border: "1px solid var(--border)",
+                  borderRadius: "var(--radius-md)",
+                  padding: 12,
+                  background: "var(--surface-alt)",
+                  display: "flex",
+                  gap: 12,
+                  alignItems: "center",
+                }}
+              >
+                <div style={{ background: "#fff", padding: 6, borderRadius: 8, border: "1px solid var(--border)", flexShrink: 0 }}>
+                  <QRCodeSVG value={joinUrl} size={70} level="M" />
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>
+                    #{q.queue_number} · {q.service_type}
+                  </div>
+                  <div style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 8 }}>
+                    {q.waiting_count} waiting
+                  </div>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    <Button variant="primary" size="sm" onClick={() => setPosterQueue(q)}>
+                      <QrCode size={13} /> Poster / PNG
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(joinUrl).catch(() => {});
+                        setCopiedQueueId(q.queue_id);
+                        window.setTimeout(() => setCopiedQueueId(null), 1500);
+                      }}
+                    >
+                      <Copy size={13} /> {copiedQueueId === q.queue_id ? t("ticket.copied") : "Link"}
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+
+      {posterQueue && (
+        <QueueQRPosterModal
+          queueId={posterQueue.queue_id}
+          queueNumber={posterQueue.queue_number}
+          serviceType={posterQueue.service_type}
+          businessId={workspace.business.business_id}
+          businessName={workspace.business.name}
+          businessCategory={workspace.business.category}
+          onClose={() => setPosterQueue(null)}
+        />
+      )}
     </div>
   );
 }
