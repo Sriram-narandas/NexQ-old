@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends
 from psycopg import AsyncConnection
 from pydantic import BaseModel, Field
 
+from app.cache import invalidate_live_queue_caches, invalidate_sector_caches
 from app.db import get_db
 from app.modules.ml_engine import service
 from app.security import require_role
@@ -42,7 +43,7 @@ async def create_business(
     user: dict[str, Any] = Depends(require_role("OWNER")),
     conn: AsyncConnection = Depends(get_db),
 ) -> dict[str, Any]:
-    return await service.create_owner_business(
+    res = await service.create_owner_business(
         conn=conn,
         owner_user_id=user["user_id"],
         name=req.name,
@@ -55,6 +56,9 @@ async def create_business(
         default_service_mins=req.default_service_mins,
         num_counters=req.num_counters,
     )
+    invalidate_sector_caches()
+    invalidate_live_queue_caches()
+    return res
 
 
 @router.post("/queues/{queue_id}/retrain")
@@ -63,4 +67,6 @@ async def retrain_queue(
     user: dict[str, Any] = Depends(require_role("OWNER")),
     conn: AsyncConnection = Depends(get_db),
 ) -> dict[str, Any]:
-    return await service.retrain_queue_model(conn, queue_id, user["user_id"])
+    res = await service.retrain_queue_model(conn, queue_id, user["user_id"])
+    invalidate_live_queue_caches()
+    return res

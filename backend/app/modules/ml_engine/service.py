@@ -8,16 +8,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 
-import joblib
-import numpy as np
-import pandas as pd
 from psycopg import AsyncConnection
-from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
-from sklearn.linear_model import Ridge
-from sklearn.metrics import mean_absolute_error, root_mean_squared_error
-from sklearn.model_selection import train_test_split
-from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import StandardScaler
 
 from app.errors import AppError
 from app.ml_predictor import FEATURE_NAMES, model_cache
@@ -25,6 +16,11 @@ from app.modules.discovery.service import normalize_sector_code
 
 
 def _build_candidates() -> list[tuple[str, Any]]:
+    from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
+    from sklearn.linear_model import Ridge
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import StandardScaler
+
     return [
         ("Ridge", make_pipeline(StandardScaler(), Ridge(alpha=1.0))),
         (
@@ -312,6 +308,11 @@ async def retrain_queue_model(
             422,
         )
 
+    import numpy as np
+    import pandas as pd
+    from sklearn.metrics import mean_absolute_error, root_mean_squared_error
+    from sklearn.model_selection import train_test_split
+
     df = pd.DataFrame(rows)
     wait_series = df["actual_wait_mins"].astype(float)
     std_val = float(wait_series.std(ddof=0))
@@ -407,6 +408,8 @@ async def retrain_queue_model(
         )
         os.close(fd)
         try:
+            import joblib
+
             joblib.dump(artifact, tmp_path, compress=3)
             os.replace(tmp_path, model_path)
         except Exception:

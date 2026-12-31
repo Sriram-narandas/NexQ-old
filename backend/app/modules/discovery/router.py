@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from psycopg import AsyncConnection
 from pydantic import BaseModel, Field
 
@@ -22,7 +22,11 @@ class CreateSectorRequest(BaseModel):
 
 
 @router.get("/sectors")
-async def get_sectors(conn: AsyncConnection = Depends(get_db)) -> dict[str, Any]:
+async def get_sectors(
+    response: Response,
+    conn: AsyncConnection = Depends(get_db),
+) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "public, max-age=30, stale-while-revalidate=60"
     return await service.list_sectors(conn)
 
 
@@ -37,6 +41,7 @@ async def create_sector(
 
 @router.get("/discover")
 async def discover(
+    response: Response,
     lat: float = Query(17.3850, ge=-90.0, le=90.0),
     lng: float = Query(78.4867, ge=-180.0, le=180.0),
     radius_km: float = Query(15.0, gt=0.0, le=500.0),
@@ -44,6 +49,7 @@ async def discover(
     open_only: bool = Query(False),
     conn: AsyncConnection = Depends(get_db),
 ) -> dict[str, Any]:
+    response.headers["Cache-Control"] = "public, max-age=3, stale-while-revalidate=10"
     return await service.discover_businesses(conn, lat, lng, radius_km, category, open_only)
 
 

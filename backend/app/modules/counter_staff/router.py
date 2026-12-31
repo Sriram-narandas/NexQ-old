@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 from psycopg import AsyncConnection
 
+from app.cache import invalidate_live_queue_caches
 from app.db import get_db
 from app.modules.counter_staff import service
 from app.modules.counter_staff.schemas import (
@@ -38,6 +39,7 @@ async def update_counter_status(
     conn: AsyncConnection = Depends(get_db),
 ) -> dict[str, Any]:
     result, snapshot = await service.update_counter_status(conn, counter_id, req.status, user)
+    invalidate_live_queue_caches()
     await notification_hub.publish_queue_snapshot(snapshot["queue_id"], snapshot)
     return result
 
@@ -49,6 +51,7 @@ async def call_next(
     conn: AsyncConnection = Depends(get_db),
 ) -> dict[str, Any]:
     result, snapshot = await service.call_next_ticket(conn, counter_id, user)
+    invalidate_live_queue_caches()
     await notification_hub.publish(
         snapshot["queue_id"],
         "ticket_called",
@@ -71,6 +74,7 @@ async def complete_ticket(
     conn: AsyncConnection = Depends(get_db),
 ) -> dict[str, Any]:
     result, snapshot = await service.complete_ticket(conn, counter_id, user, req.ticket_id)
+    invalidate_live_queue_caches()
     await notification_hub.publish(
         snapshot["queue_id"],
         "ticket_completed",
@@ -93,6 +97,7 @@ async def mark_no_show(
     conn: AsyncConnection = Depends(get_db),
 ) -> dict[str, Any]:
     result, snapshot = await service.mark_no_show(conn, counter_id, user, req.ticket_id)
+    invalidate_live_queue_caches()
     await notification_hub.publish(
         snapshot["queue_id"],
         "ticket_no_show",
@@ -113,6 +118,7 @@ async def toggle_gatekeeper(
     conn: AsyncConnection = Depends(get_db),
 ) -> dict[str, Any]:
     result, snapshot = await service.toggle_gatekeeper(conn, queue_id, req.is_paused, user)
+    invalidate_live_queue_caches()
     await notification_hub.publish(
         queue_id,
         "gatekeeper_toggled",

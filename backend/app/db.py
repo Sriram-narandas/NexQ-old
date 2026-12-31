@@ -137,9 +137,11 @@ async def init_pool() -> AsyncConnectionPool:
             min_size=settings.DB_POOL_MIN_SIZE,
             max_size=settings.DB_POOL_MAX_SIZE,
             timeout=10.0,
+            max_idle=300.0,
+            max_lifetime=1800.0,
+            reconnect_timeout=10.0,
             open=False,
             kwargs=kwargs,
-            check=_check_connection,
         )
         try:
             await _pool.open(wait=True, timeout=10.0)

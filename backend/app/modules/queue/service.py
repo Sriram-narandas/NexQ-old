@@ -9,6 +9,7 @@ from uuid import UUID
 
 from psycopg import AsyncConnection, AsyncCursor
 
+from app.cache import ttl_cache
 from app.config import get_settings
 from app.errors import AppError
 from app.ml_predictor import classify_crowd_pin, predict_wait_mins
@@ -21,6 +22,11 @@ async def get_public_queue_info(
     queue_id: UUID,
 ) -> dict[str, Any]:
     """Return public queue & venue info for Walk-In QR join links."""
+    cache_key = f"public_queue:{queue_id}"
+    cached = ttl_cache.get(cache_key)
+    if cached is not None:
+        return cached
+
     async with conn.cursor() as cur:
         await cur.execute(
             """
@@ -82,7 +88,7 @@ async def get_public_queue_info(
         rolling_avg_service_mins=float(row["rolling_avg_service_mins"]),
         completed_logs_count=int(row["completed_logs_count"]),
     )
-    return {
+    payload = {
         "queue": {
             "queue_id": str(row["queue_id"]),
             "queue_number": int(row["queue_number"]),
@@ -104,6 +110,8 @@ async def get_public_queue_info(
             "total_ratings": int(row["total_ratings"]),
         }
     }
+    ttl_cache.set(cache_key, payload, 5.0)
+    return payload
 
 
 async def recalculate_queue_positions(

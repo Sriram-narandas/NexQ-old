@@ -10,6 +10,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request
 from psycopg import AsyncConnection
 
+from app.cache import invalidate_live_queue_caches
 from app.db import get_db
 from app.errors import AppError
 from app.modules.notifications.hub import notification_hub
@@ -65,6 +66,7 @@ async def join_queue(
     result, snapshot = await service.join_queue(
         conn, user["customer_id"], queue_id, req.is_priority_pass
     )
+    invalidate_live_queue_caches()
     await notification_hub.publish_queue_snapshot(queue_id, snapshot)
     return result
 
@@ -78,6 +80,7 @@ async def guest_join_queue(
 ) -> dict[str, Any]:
     _check_guest_join_rate_limit(request)
     result, snapshot = await service.guest_join_queue(conn, queue_id, req)
+    invalidate_live_queue_caches()
     await notification_hub.publish_queue_snapshot(queue_id, snapshot)
     return result
 
@@ -120,5 +123,6 @@ async def leave_ticket(
             403,
         )
     result, snapshot = await service.leave_ticket(conn, user["customer_id"], ticket_id)
+    invalidate_live_queue_caches()
     await notification_hub.publish_queue_snapshot(snapshot["queue_id"], snapshot)
     return result

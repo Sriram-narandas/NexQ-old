@@ -65,8 +65,21 @@ export function StaffPortal({ token, businessId }: StaffPortalProps) {
 
   useEffect(() => {
     void loadWorkspace();
-    const timer = window.setInterval(() => void loadWorkspace(), 5000);
-    return () => window.clearInterval(timer);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void loadWorkspace();
+      }
+    }, 5000);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void loadWorkspace();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, businessId]);
 

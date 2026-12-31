@@ -8,9 +8,6 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-import joblib
-import numpy as np
-
 from app.config import get_settings
 
 FEATURE_NAMES = [
@@ -55,6 +52,8 @@ class ModelCache:
             cached = self._cache.get(key)
             if cached is not None and cached[0] == mtime:
                 return cached[1]
+
+        import joblib
 
         artifact = joblib.load(path)
         with self._lock:
@@ -102,8 +101,10 @@ def build_feature_vector(
     service_type_code: int,
     rolling_avg_service_mins: float,
     at_time: datetime | None = None,
-) -> np.ndarray:
+) -> Any:
     """Construct the 6-D vector [people_ahead, active_counters, service_type_code, hour_of_day, day_of_week, S_roll]."""
+    import numpy as np
+
     ts = at_time or datetime.now(timezone.utc)
     return np.array(
         [

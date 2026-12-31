@@ -43,6 +43,20 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "vendor-react": ["react", "react-dom", "react-router-dom"],
+          "vendor-leaflet": ["leaflet", "react-leaflet"],
+          "vendor-i18n": ["i18next", "react-i18next"],
+          "vendor-icons": ["lucide-react"],
+          "vendor-qr": ["qrcode.react"],
+          "vendor-scanner": ["html5-qrcode"],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

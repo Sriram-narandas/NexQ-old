@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import L from "leaflet";
+import "leaflet/dist/leaflet.css";
 import { Circle, MapContainer, Marker, Popup, TileLayer, useMap } from "react-leaflet";
 import {
   Clock,
@@ -99,21 +100,56 @@ export function DiscoverMap({
   const [radiusKm, setRadiusKm] = useState(15);
   const [category, setCategory] = useState<BusinessCategory | "">("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [sectors, setSectors] = useState<SectorInfo[]>([]);
+  const [sectors, setSectors] = useState<SectorInfo[]>(() => {
+    try {
+      const cached = sessionStorage.getItem("nexq_cache_sectors");
+      return cached ? (JSON.parse(cached) as SectorInfo[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [openOnly, setOpenOnly] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
   const [sheetExpanded, setSheetExpanded] = useState(false);
-  const [businesses, setBusinesses] = useState<BusinessSummary[]>([]);
+  const [businesses, setBusinesses] = useState<BusinessSummary[]>(() => {
+    try {
+      const cached = sessionStorage.getItem("nexq_cache_discover_15__0");
+      return cached ? (JSON.parse(cached) as BusinessSummary[]) : [];
+    } catch {
+      return [];
+    }
+  });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [mapFocus, setMapFocus] = useState<{ lat: number; lng: number } | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState<boolean>(() => {
+    try {
+      return !sessionStorage.getItem("nexq_cache_discover_15__0");
+    } catch {
+      return true;
+    }
+  });
   const [joiningQueueId, setJoiningQueueId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [alreadyInQueue, setAlreadyInQueue] = useState(false);
 
   const loadDiscover = async () => {
-    setLoading(true);
+    const cacheKey = `nexq_cache_discover_${radiusKm}_${category}_${openOnly ? 1 : 0}`;
+    let hasCached = false;
+    try {
+      const cached = sessionStorage.getItem(cacheKey);
+      if (cached) {
+        const parsed = JSON.parse(cached) as BusinessSummary[];
+        setBusinesses(parsed);
+        if (parsed.length > 0 && !selectedId) {
+          setSelectedId(parsed[0].business_id);
+        }
+        hasCached = true;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    if (!hasCached) setLoading(true);
     setError(null);
     try {
       const data = await api.discover({
@@ -124,15 +160,22 @@ export function DiscoverMap({
         open_only: openOnly,
       });
       setBusinesses(data.businesses);
+      try {
+        sessionStorage.setItem(cacheKey, JSON.stringify(data.businesses));
+      } catch {
+        // ignore quota errors
+      }
       if (data.businesses.length > 0 && !selectedId) {
         setSelectedId(data.businesses[0].business_id);
       }
     } catch (err) {
-      setError(
-        err instanceof ApiError
-          ? err.message
-          : "We couldn't reach the discovery service. Check your connection and try again."
-      );
+      if (!hasCached) {
+        setError(
+          err instanceof ApiError
+            ? err.message
+            : "We couldn't reach the discovery service. Check your connection and try again."
+        );
+      }
     } finally {
       setLoading(false);
     }
@@ -141,7 +184,14 @@ export function DiscoverMap({
   useEffect(() => {
     void api
       .getSectors()
-      .then((res) => setSectors(res.sectors))
+      .then((res) => {
+        setSectors(res.sectors);
+        try {
+          sessionStorage.setItem("nexq_cache_sectors", JSON.stringify(res.sectors));
+        } catch {
+          // ignore storage errors
+        }
+      })
       .catch(() => {});
   }, []);
 

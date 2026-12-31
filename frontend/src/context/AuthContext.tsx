@@ -73,18 +73,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     tickets.find((tk) => tk.status === "CALLED" || tk.status === "WAITING") ?? null;
 
   const refreshCustomerState = useCallback(
-    async (overrideToken?: string, overrideRole?: string) => {
+    async (overrideToken?: string, overrideRole?: string, includeMe = true) => {
       const authToken = overrideToken ?? token;
       const role = overrideRole ?? user?.role;
       if (!authToken || role !== "CUSTOMER") return;
-      const [tkRes, apRes, meRes] = await Promise.all([
-        api.myTickets(authToken),
-        api.myAppointments(authToken),
-        api.me(authToken),
-      ]);
-      setTickets(tkRes.tickets);
-      setAppointments(apRes.appointments);
-      setUser(meRes.user);
+      if (includeMe) {
+        const [tkRes, apRes, meRes] = await Promise.all([
+          api.myTickets(authToken),
+          api.myAppointments(authToken),
+          api.me(authToken),
+        ]);
+        setTickets(tkRes.tickets);
+        setAppointments(apRes.appointments);
+        setUser(meRes.user);
+      } else {
+        const [tkRes, apRes] = await Promise.all([
+          api.myTickets(authToken),
+          api.myAppointments(authToken),
+        ]);
+        setTickets(tkRes.tickets);
+        setAppointments(apRes.appointments);
+      }
     },
     [token, user?.role]
   );
@@ -113,7 +122,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(res.user);
         void i18n.changeLanguage(res.user.language);
         if (res.user.role === "CUSTOMER") {
-          await refreshCustomerState(token, res.user.role);
+          await refreshCustomerState(token, res.user.role, false);
         }
       })
       .catch(() => {
@@ -206,7 +215,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAuthLoading(false);
       void i18n.changeLanguage(auth.user.language);
       if (auth.user.role === "CUSTOMER") {
-        await refreshCustomerState(auth.access_token, auth.user.role);
+        await refreshCustomerState(auth.access_token, auth.user.role, false);
       }
       return auth.user;
     },
@@ -232,7 +241,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         playTurnChime("approaching");
       }
       if (token && user && user.role === "CUSTOMER") {
-        void refreshCustomerState(token, user.role);
+        void api
+          .myTickets(token)
+          .then((res) => setTickets(res.tickets))
+          .catch(() => {});
       }
     },
     [chimesEnabled, token, user, refreshCustomerState]
